@@ -2,6 +2,8 @@ import { calculate, calculateDownPayment, defaults, projectionYears } from './fi
 import { currencyOffset, currencyText, groupCurrency } from './currency.mjs';
 
 const form = document.querySelector('#assumptions');
+const parentalSupport = document.querySelector('#parental-support');
+const supportSliders = [...parentalSupport.querySelectorAll('input[type="range"]')];
 const budgetForm = document.querySelector('#budget-form');
 const budgetInput = document.querySelector('#monthly-budget');
 const budgetError = document.querySelector('#budget-error');
@@ -33,6 +35,18 @@ const signedMoney = value => signedDollars.format(value);
 
 function show(id, value) {
   document.getElementById(id).textContent = value;
+}
+
+function renderParentalSupport() {
+  let combined = 0;
+  for (const slider of supportSliders) {
+    const value = slider.valueAsNumber;
+    const label = `${value}%`;
+    show(`${slider.id}-value`, label);
+    slider.setAttribute('aria-valuetext', label);
+    combined += value;
+  }
+  show('combined-support', `${combined}%`);
 }
 
 function showError(message = '', input) {
@@ -404,6 +418,8 @@ function setInputValue(input, value) {
 function reset() {
   for (const [name, input] of inputs) setInputValue(input, defaults[name] ?? '');
   setInputValue(budgetInput, defaults.rent);
+  for (const slider of supportSliders) slider.value = slider.defaultValue;
+  renderParentalSupport();
   sliders.forEach(syncSlider);
   selectHorizon(projectionYears[0]);
   render();
@@ -482,6 +498,11 @@ for (const inputForm of [form, budgetForm]) {
   inputForm.addEventListener('paste', pasteCurrency);
   inputForm.addEventListener('submit', event => event.preventDefault());
 }
+
+parentalSupport.addEventListener('input', event => {
+  event.stopPropagation();
+  renderParentalSupport();
+});
 
 form.addEventListener('reset', event => {
   event.preventDefault();

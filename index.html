@@ -6,8 +6,8 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="Compare monthly rent and ownership costs, estimate a down payment, and project rent versus buy outcomes over 5 to 30 years.">
   <title>Rent vs. Buy Calculator</title>
-  <link rel="stylesheet" href="./styles.css?v=5">
-  <script type="module" src="./app.mjs?v=5"></script>
+  <link rel="stylesheet" href="./styles.css?v=6">
+  <script type="module" src="./app.mjs?v=6"></script>
 </head>
 <body>
   <main>
@@ -63,6 +63,31 @@
             <div class="number"><input id="pmiMonths" name="pmiMonths" type="number" min="1" max="360" step="1" inputmode="numeric" aria-describedby="pmi-hint" required disabled></div>
             <p id="pmi-hint" class="hint">If you enter a monthly premium, enter how long you expect to pay it based on your lender's estimate. Conventional loans often require PMI below 20% down.</p>
           </div>
+        </fieldset>
+
+        <fieldset id="parental-support" aria-describedby="parental-support-description">
+          <legend>Parental Support</legend>
+          <p id="parental-support-description" class="hint">Adjust the level of non-financial support from both families.</p>
+          <div class="support-field">
+            <div class="row">
+              <label for="beitman-support">Verbal Encouragement &amp; Spiritual Support — Beitman Parents</label>
+              <output id="beitman-support-value" for="beitman-support" aria-live="off">85%</output>
+            </div>
+            <input id="beitman-support" class="slider" type="range" min="0" max="100" step="1" value="85" aria-describedby="parental-support-scale" aria-valuetext="85%">
+            <div id="parental-support-scale" class="support-scale"><span>No encouragement</span><span>Unwavering support</span></div>
+          </div>
+          <div class="support-field">
+            <div class="row">
+              <label for="liu-support">Verbal Encouragement &amp; Spiritual Support — Liu Parents</label>
+              <output id="liu-support-value" for="liu-support" aria-live="off">85%</output>
+            </div>
+            <input id="liu-support" class="slider" type="range" min="0" max="100" step="1" value="85" aria-describedby="parental-support-scale" aria-valuetext="85%">
+            <div class="support-scale" aria-hidden="true"><span>No encouragement</span><span>Unwavering support</span></div>
+          </div>
+          <dl class="breakdown support-summary">
+            <div><dt>Combined spiritual support</dt><dd id="combined-support">170%</dd></div>
+            <div><dt>Monthly payment adjustment</dt><dd>$0.00</dd></div>
+          </dl>
         </fieldset>
 
         <fieldset>
@@ -275,6 +300,11 @@
       <p>Use property-specific HOA dues, insurance, and maintenance estimates. Get financing costs and estimated cash at closing from your lender. The projections omit tax deductions, capital gains tax, supplemental bills, and other one-time costs unless reflected in your inputs. <a href="https://www.consumerfinance.gov/owning-a-home/loan-estimate/">CFPB Loan Estimate guide</a></p>
       <p>Amounts are shown in whole dollars. Inputs stay in your browser.</p>
     </footer>
+    <section class="panel notes faq" aria-labelledby="faq-heading">
+      <h2 id="faq-heading">FAQ</h2>
+      <h3>Can additional parental encouragement improve housing affordability?</h3>
+      <p>Not under the current lending framework.</p>
+    </section>
   </main>
 </body>
 </html>

@@ -253,6 +253,55 @@ summary {
   display: none;
 }
 
+#parental-support {
+  scroll-margin-block-start: 1rem;
+}
+
+.support-field {
+  margin-block-start: 0.75rem;
+}
+
+.support-field label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.support-field output {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.support-field .slider {
+  margin-block: 0.45rem 0;
+}
+
+.support-scale {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.support-scale span:last-child {
+  text-align: end;
+}
+
+.support-summary {
+  margin-block-start: 0.85rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--surface-subtle);
+}
+
+.support-summary > div:last-child {
+  color: var(--muted);
+}
+
 .projection-settings {
   margin-top: 1.25rem;
   scroll-margin-top: 1rem;
@@ -723,6 +772,14 @@ summary {
   margin-top: 0.65rem;
   color: var(--muted);
   font-size: 0.875rem;
+}
+
+.faq h3 {
+  margin-block-start: 0.65rem;
+}
+
+.faq h3 + p {
+  margin-block-start: 0.3rem;
 }
 
 [hidden] {
