@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculate, defaults } from './finance.mjs';
+import { calculate, calculateDownPayment, defaults, projectionYears } from './finance.mjs';
 
 const flat = {
   rate: 0, taxRate: 0, hoa: 0, insurance: 0, maintenance: 0, pmi: 0,
@@ -23,12 +23,17 @@ test('legacy monthly totals match an independently discounted mortgage payment',
   near(result.month.principal, payment - 1_000_000 * monthlyRate);
   near(result.month.nonPrincipal, 1_000_000 * monthlyRate + 2_600);
   near(result.firstYear.difference, 12 * result.month.difference);
-  assert.deepEqual(result.projections.map(projection => projection.years), [5, 10]);
+  assert.deepEqual(projectionYears, [5, 10, 20, 30]);
+  assert.deepEqual(result.projections.map(projection => projection.years), projectionYears);
+  near(result.projections[0].difference, -237_945.85878926236);
+  near(result.projections[1].difference, -360_659.7462217258);
   for (const { years, mortgageBalance } of result.projections) {
     const discountedRemainingPayments = Array.from({ length: 360 - years * 12 }, (_, i) =>
       payment * (1 + monthlyRate) ** -(i + 1));
     near(mortgageBalance, discountedRemainingPayments.reduce((sum, term) => sum + term, 0));
   }
+  assert.equal(result.projections.at(-1).mortgageBalance, 0);
+  assert.equal(result.projections.at(-1).drivers.principalRepaid, result.loan);
 });
 
 test('zero interest turns the whole mortgage payment into principal and preserves equity', () => {
@@ -118,7 +123,7 @@ test('compound investment returns and sale estimates use the selected horizon', 
   }
 });
 
-test('the signed drivers reconcile to the 5- and 10-year gaps with financed and cash purchases', () => {
+test('the signed drivers reconcile at every horizon with financed and cash purchases', () => {
   const loan = calculate({ price: 800_000, down: 200_000, appreciation: -3, investmentReturn: 5 });
   const cash = calculate({ price: 800_000, down: 800_000, appreciation: -3, investmentReturn: -5 });
   for (const result of [loan, cash]) {
@@ -140,6 +145,67 @@ test('the signed drivers reconcile to the 5- and 10-year gaps with financed and 
     assert.equal(drivers.principalRepaid, 0);
     assert.ok(drivers.upfrontInvestmentReturn > 0);
   }
+});
+
+test('the final mortgage installment and insurance month are included in the 30-year horizon', () => {
+  const input = { ...flat, price: 360_000, down: 0, rent: 0, pmi: 100 };
+  const full = calculate({ ...input, pmiMonths: 360 });
+  const oneLess = calculate({ ...input, pmiMonths: 359 });
+  for (const { years, renterMonthlyBalance, mortgageBalance } of full.projections) {
+    near(renterMonthlyBalance, years * 12 * 1_100);
+    near(mortgageBalance, (30 - years) * 12 * 1_000);
+  }
+  assert.equal(full.projections.at(-1).mortgageBalance, 0);
+  assert.equal(full.projections.at(-1).renterNet - oneLess.projections.at(-1).renterNet, 100);
+});
+
+test('down payment planner finds the least whole-dollar amount for each $4,800 budget', () => {
+  const result = calculateDownPayment({ price: 1_800_000, rate: 7.21, budget: 4_800, hoa: 200 });
+  assert.equal(result.fixedCosts, 2_500);
+  assert.equal(result.principalInterest.downPayment, 1_093_563);
+  assert.equal(result.allIn.downPayment, 1_461_499);
+
+  const monthlyRate = 7.21 / 1200;
+  const discountSum = Array.from({ length: 360 }, (_, i) => (1 + monthlyRate) ** -(i + 1))
+    .reduce((sum, term) => sum + term, 0);
+  for (const [offer, fixedCosts] of [[result.principalInterest, 0], [result.allIn, result.fixedCosts]]) {
+    assert.equal(offer.loan + offer.downPayment, 1_800_000);
+    near(offer.payment, offer.loan / discountSum);
+    near(offer.monthly, offer.payment + fixedCosts);
+    assert.ok(offer.monthly <= 4_800);
+    assert.ok((offer.loan + 1) / discountSum + fixedCosts > 4_800);
+  }
+});
+
+test('fixed expenses below and at the budget threshold support cash only when affordable', () => {
+  const input = { price: 1_800_000, rate: 7.21, hoa: 200 };
+  assert.equal(calculateDownPayment({ ...input, budget: 2_499 }).allIn, null);
+  assert.deepEqual(calculateDownPayment({ ...input, budget: 2_500 }).allIn, {
+    downPayment: 1_800_000, loan: 0, payment: 0, monthly: 2_500, pmi: 0,
+  });
+  const noBudget = calculateDownPayment({ ...flat, price: 360_000.25, budget: 0, pmi: 100 });
+  assert.deepEqual(noBudget.allIn, noBudget.principalInterest);
+  assert.deepEqual(noBudget.allIn, { downPayment: 360_000.25, loan: 0, payment: 0, monthly: 0, pmi: 0 });
+});
+
+test('the planner models the PMI threshold and ignores it in the P&I budget', () => {
+  const input = { ...flat, price: 360_000, pmi: 100 };
+  const atCliff = calculateDownPayment({ ...input, budget: 850 });
+  assert.deepEqual(atCliff.principalInterest, { downPayment: 54_000, loan: 306_000, payment: 850, monthly: 850, pmi: 0 });
+  assert.deepEqual(atCliff.allIn, { downPayment: 72_000, loan: 288_000, payment: 800, monthly: 800, pmi: 0 });
+  const aboveCliff = calculateDownPayment({ ...input, budget: 901 });
+  assert.deepEqual(aboveCliff.allIn, { downPayment: 71_640, loan: 288_360, payment: 801, monthly: 901, pmi: 100 });
+});
+
+test('the planner uses the same all-in annual tax override as the monthly calculation', () => {
+  const input = { ...flat, price: 360_000, budget: 1_000, taxRate: 1.2, annualAssessments: 1_200 };
+  const calculated = calculateDownPayment(input);
+  assert.equal(calculated.fixedCosts, 460);
+  const overridden = calculateDownPayment({ ...input, annualTaxOverride: 2_400 });
+  assert.equal(overridden.fixedCosts, 200);
+  assert.equal(overridden.principalInterest.downPayment, 0);
+  assert.equal(overridden.allIn.downPayment, 72_000);
+  assert.equal(calculateDownPayment({ ...input, annualTaxOverride: 0 }).allIn.downPayment, 0);
 });
 
 test('validates invalid loan, growth and required/optional numeric inputs', () => {

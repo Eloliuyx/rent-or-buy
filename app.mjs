@@ -1,7 +1,11 @@
-import { calculate, defaults } from './finance.mjs?v=4';
+import { calculate, calculateDownPayment, defaults, projectionYears } from './finance.mjs?v=5';
 import { currencyOffset, currencyText, groupCurrency } from './currency.mjs';
 
 const form = document.querySelector('#assumptions');
+const budgetForm = document.querySelector('#budget-form');
+const budgetInput = document.querySelector('#monthly-budget');
+const budgetError = document.querySelector('#budget-error');
+const horizonButtons = [...document.querySelectorAll('button[data-horizon]')];
 const error = document.querySelector('#form-error');
 const errorAnchor = error.previousElementSibling;
 const resultsStatus = document.querySelector('#results-status');
@@ -18,6 +22,9 @@ const dollars = new Intl.NumberFormat('en-US', {
 });
 const signedDollars = new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', maximumFractionDigits: 0, signDisplay: 'exceptZero',
+});
+const downPaymentDollars = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2,
 });
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 const wholeDollars = value => Math.sign(value) * Math.round(Math.abs(value));
@@ -62,11 +69,11 @@ function updateActiveFields() {
 
   const priceAmount = inputValue(price);
   const allCash = validValue(price, priceAmount) && priceAmount === inputValue(down);
-  inputs.get('rate').disabled = pmi.disabled = allCash;
   inputs.get('pmiMonths').disabled = allCash || !(inputValue(pmi) > 0);
 
   const hasOverride = validValue(override, inputValue(override));
   inputs.get('taxRate').disabled = inputs.get('annualAssessments').disabled = hasOverride;
+  return allCash;
 }
 
 function inputError(input, value) {
@@ -80,12 +87,11 @@ function inputError(input, value) {
   return `Enter a valid value for ${label}.`;
 }
 
-function readAssumptions() {
-  updateActiveFields();
+function readAssumptions(allCash) {
   const assumptions = {};
 
   for (const [name, input] of inputs) {
-    if (input.disabled) {
+    if (input.disabled || (allCash && (name === 'rate' || name === 'pmi'))) {
       assumptions[name] = defaults[name];
       continue;
     }
@@ -107,6 +113,79 @@ function readAssumptions() {
   }
 
   return assumptions;
+}
+
+function showBudgetError(message = '', invalidInput = false) {
+  budgetError.textContent = message;
+  budgetError.hidden = message === '';
+  if (invalidInput) {
+    budgetInput.setAttribute('aria-invalid', 'true');
+    budgetInput.setAttribute('aria-errormessage', budgetError.id);
+  } else {
+    budgetInput.removeAttribute('aria-invalid');
+    budgetInput.removeAttribute('aria-errormessage');
+  }
+}
+
+function readBudgetCosts() {
+  const override = inputs.get('annualTaxOverride');
+  const useOverride = override.value.trim() !== '';
+  const names = useOverride ? ['annualTaxOverride'] : ['taxRate', 'annualAssessments'];
+  const costs = { annualTaxOverride: null };
+  for (const name of [...names, 'hoa', 'insurance', 'maintenance', 'pmi']) {
+    const input = inputs.get(name);
+    const value = inputValue(input);
+    if (!validValue(input, value)) return { error: inputError(input, value) };
+    costs[name] = value;
+  }
+  return { costs };
+}
+
+function renderBudget() {
+  show('budget-loan-down', '—');
+  show('budget-loan-detail', '');
+  show('budget-allin-down', '—');
+  show('budget-allin-detail', '');
+  show('budget-fixed', '—');
+
+  const budget = inputValue(budgetInput);
+  if (!validValue(budgetInput, budget)) {
+    showBudgetError('Enter a monthly budget of $0 or more.', true);
+    return;
+  }
+  const priceInput = inputs.get('price');
+  const rateInput = inputs.get('rate');
+  const price = inputValue(priceInput);
+  const rate = inputValue(rateInput);
+  if (!validValue(priceInput, price) || !validValue(rateInput, rate)) {
+    showBudgetError('Enter a valid home price and mortgage rate in Your assumptions.');
+    return;
+  }
+
+  const { costs, error } = readBudgetCosts();
+  let result;
+  try {
+    result = calculateDownPayment({ price, rate, budget, ...costs });
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    showBudgetError(error.message);
+    return;
+  }
+  const { fixedCosts, principalInterest, allIn } = result;
+  const downShare = amount => percent.format(amount / price);
+  show('budget-loan-down', downPaymentDollars.format(principalInterest.downPayment));
+  show('budget-loan-detail', `${downShare(principalInterest.downPayment)} down · ${money(principalInterest.payment)}/mo in principal and interest`);
+
+  showBudgetError(error);
+  if (error) return;
+  show('budget-fixed', money(fixedCosts));
+  if (allIn === null) {
+    show('budget-allin-down', 'Over budget');
+    show('budget-allin-detail', `Even with 100% down, monthly costs are ${money(fixedCosts)}.`);
+    return;
+  }
+  show('budget-allin-down', downPaymentDollars.format(allIn.downPayment));
+  show('budget-allin-detail', `${downShare(allIn.downPayment)} down · ${money(allIn.payment)}/mo mortgage + ${money(fixedCosts + allIn.pmi)}/mo other costs`);
 }
 
 function renderBreakdown(month) {
@@ -212,16 +291,13 @@ function renderDrivers(years, drivers, maxDriver) {
 }
 
 function renderProjections(projections) {
-  const totals = projections.flatMap(({ renterNet, ownerNet }) => [renterNet, ownerNet]);
-  const maxMagnitude = Math.max(1, ...totals.map(Math.abs));
-  const min = Math.min(0, ...totals) / maxMagnitude;
-  const max = Math.max(0, ...totals) / maxMagnitude;
-  const position = value => (value / maxMagnitude - min) / (max - min || 1) * 100;
-  const zero = position(0);
-  const driverSets = projections.map(roundedDrivers);
-  const maxDriver = Math.max(1, ...driverSets.flatMap(set => set.map(([, amount]) => Math.abs(amount))));
-
-  for (const [index, { years, renterNet, ownerNet }] of projections.entries()) {
+  for (const projection of projections) {
+    const { years, renterNet, ownerNet } = projection;
+    const maxMagnitude = Math.max(1, Math.abs(renterNet), Math.abs(ownerNet));
+    const min = Math.min(0, renterNet, ownerNet) / maxMagnitude;
+    const max = Math.max(0, renterNet, ownerNet) / maxMagnitude;
+    const position = value => (value / maxMagnitude - min) / (max - min || 1) * 100;
+    const zero = position(0);
     document.getElementById(`year-${years}-card`).style.setProperty('--zero-position', `${zero}%`);
     for (const [side, balance] of [['rent', renterNet], ['buy', ownerNet]]) {
       show(`year-${years}-${side}`, money(balance));
@@ -235,12 +311,45 @@ function renderProjections(projections) {
     const outcome = document.getElementById(`year-${years}-gap`);
     outcome.dataset.ahead = gap === 0 ? 'even' : gap > 0 ? 'buy' : 'rent';
     outcome.textContent = gap === 0 ? 'About even' : `${ahead} ahead by ${money(Math.abs(gap))}`;
-    renderDrivers(years, driverSets[index], maxDriver);
+    const summary = document.getElementById(`year-${years}-summary`);
+    summary.dataset.ahead = outcome.dataset.ahead;
+    summary.textContent = gap === 0 ? 'About even' : `${gap > 0 ? 'Buy' : 'Rent'} ahead ${money(Math.abs(gap))}`;
+    const drivers = roundedDrivers(projection);
+    const maxDriver = Math.max(1, ...drivers.map(([, amount]) => Math.abs(amount)));
+    renderDrivers(years, drivers, maxDriver);
+  }
+}
+
+function selectHorizon(years) {
+  for (const button of horizonButtons) {
+    const selected = Number(button.dataset.horizon) === years;
+    button.setAttribute('aria-pressed', String(selected));
+    document.getElementById(`year-${button.dataset.horizon}-card`).hidden = !selected;
+  }
+}
+
+function initializeHorizons() {
+  const container = document.getElementById('horizon-grid');
+  const template = document.getElementById('horizon-template');
+  for (const years of projectionYears) {
+    const content = template.content.cloneNode(true);
+    for (const part of content.querySelectorAll('[data-part]')) part.id = `year-${years}-${part.dataset.part}`;
+    const card = content.querySelector('[data-part="card"]');
+    card.setAttribute('aria-labelledby', `year-${years}-heading`);
+    content.querySelector('[data-part="heading"]').textContent = `After ${years} years`;
+    container.append(content);
+  }
+  for (const button of horizonButtons) {
+    const years = Number(button.dataset.horizon);
+    button.setAttribute('aria-controls', `year-${years}-card`);
+    button.addEventListener('click', () => selectHorizon(years));
   }
 }
 
 function render() {
-  const assumptions = readAssumptions();
+  const allCash = updateActiveFields();
+  renderBudget();
+  const assumptions = readAssumptions(allCash);
   if (!assumptions) return;
 
   let result;
@@ -276,6 +385,7 @@ function render() {
   show('cash-adjustment', signedMoney(assumptions.cashToCloseOffset));
   document.querySelector('#cash-adjustment-row').hidden = assumptions.cashToCloseOffset === 0;
 
+  show('assumed-return', `${assumptions.investmentReturn.toLocaleString('en-US', { maximumFractionDigits: 4 })}%`);
   renderProjections(projections);
 }
 
@@ -293,7 +403,9 @@ function setInputValue(input, value) {
 
 function reset() {
   for (const [name, input] of inputs) setInputValue(input, defaults[name] ?? '');
+  setInputValue(budgetInput, defaults.rent);
   sliders.forEach(syncSlider);
+  selectHorizon(projectionYears[0]);
   render();
 }
 
@@ -315,20 +427,18 @@ function formatCurrencyInput(input) {
 
 function updateFromInput(target) {
   if (target.hasAttribute('data-currency')) formatCurrencyInput(target);
+  if (target === budgetInput) {
+    renderBudget();
+    return;
+  }
   const slider = sliders.find(({ control, input }) => target === control || target === input);
   if (slider && target === slider.control) setInputValue(slider.input, slider.control.value);
   else if (slider) syncSlider(slider);
   render();
 }
 
-form.addEventListener('input', event => {
-  if (!event.isComposing) updateFromInput(event.target);
-});
-
-form.addEventListener('compositionend', event => updateFromInput(event.target));
-
 // Delete the adjacent digit when the caret meets an inserted separator.
-form.addEventListener('beforeinput', event => {
+function deleteAcrossComma(event) {
   const input = event.target;
   if (!input.hasAttribute('data-currency') || !event.cancelable) return;
   const { selectionStart: caret, selectionEnd, value } = input;
@@ -342,9 +452,9 @@ form.addEventListener('beforeinput', event => {
   event.preventDefault();
   input.setRangeText('', start, start + 2, 'start');
   updateFromInput(input);
-});
+}
 
-form.addEventListener('paste', event => {
+function pasteCurrency(event) {
   const input = event.target;
   if (!input.matches('input[data-currency]')) return;
   const text = event.clipboardData?.getData('text');
@@ -353,15 +463,26 @@ form.addEventListener('paste', event => {
   event.preventDefault();
   const amount = currencyText(text);
   if (amount === null) {
-    showError('Paste a dollar amount such as $1,500.00.', input);
+    const message = 'Paste a dollar amount such as $1,500.00.';
+    if (input === budgetInput) showBudgetError(message, true);
+    else showError(message, input);
     return;
   }
 
   input.setRangeText(amount, input.selectionStart, input.selectionEnd, 'end');
   updateFromInput(input);
-});
+}
 
-form.addEventListener('submit', event => event.preventDefault());
+for (const inputForm of [form, budgetForm]) {
+  inputForm.addEventListener('input', event => {
+    if (!event.isComposing) updateFromInput(event.target);
+  });
+  inputForm.addEventListener('compositionend', event => updateFromInput(event.target));
+  inputForm.addEventListener('beforeinput', deleteAcrossComma);
+  inputForm.addEventListener('paste', pasteCurrency);
+  inputForm.addEventListener('submit', event => event.preventDefault());
+}
+
 form.addEventListener('reset', event => {
   event.preventDefault();
   reset();
@@ -371,4 +492,5 @@ document.querySelector('#edit-projections').addEventListener('click', () => {
   document.querySelector('#projection-settings').open = true;
 });
 
+initializeHorizons();
 reset();
