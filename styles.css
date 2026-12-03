@@ -8,7 +8,7 @@
   --line: #dce3ea;
   --input-line: #75879a;
   --own: #365c78;
-  --rent: #8796a9;
+  --rent: #637997;
   --accent: #215877;
 }
 
@@ -249,8 +249,20 @@ summary {
   margin: 0;
 }
 
+#down-share:empty {
+  display: none;
+}
+
 .projection-settings {
   margin-top: 1.25rem;
+  scroll-margin-top: 1rem;
+}
+
+.settings-link {
+  display: inline-block;
+  margin-top: 0.65rem;
+  font-size: 0.875rem;
+  font-weight: 650;
 }
 
 .form-error, .results-status {
@@ -285,11 +297,16 @@ summary {
 }
 
 .rent-tile {
-  border-top: 3px solid var(--rent);
+  background: #f4f7fb;
 }
 
 .own-tile {
-  border-top: 3px solid var(--own);
+  background: #eef5f8;
+}
+
+.rent-tile p, .own-tile p {
+  font-size: 0.875rem;
+  font-weight: 650;
 }
 
 .total, .metric, .breakdown dd {
@@ -320,17 +337,12 @@ summary {
   font-size: 0.875rem;
 }
 
-.comparison-bars {
-  display: grid;
-  gap: 0.3rem;
-  margin-top: 0.7rem;
-}
-
 .bar {
-  height: 0.38rem;
+  height: 0.4rem;
+  margin-top: 0.8rem;
   overflow: hidden;
   border-radius: 1rem;
-  background: var(--surface-subtle);
+  background: #dce6ef;
 }
 
 .bar > span {
@@ -373,6 +385,68 @@ summary {
   max-width: 58%;
   font-weight: 650;
   text-align: end;
+}
+
+[data-cost="interest"] { --cost-color: #496889; }
+[data-cost="principal"] { --cost-color: #248276; }
+[data-cost="tax"] { --cost-color: #b8843c; }
+[data-cost="pmi"] { --cost-color: #7152a1; }
+[data-cost="hoa"] { --cost-color: #7289bd; }
+[data-cost="insurance"] { --cost-color: #a15a72; }
+[data-cost="maintenance"] { --cost-color: #697e50; }
+
+.ownership-bar {
+  display: flex;
+  height: 1.1rem;
+  margin-bottom: 0.95rem;
+  overflow: hidden;
+  border-radius: 0.4rem;
+  background: var(--surface-subtle);
+}
+
+.ownership-bar > [data-cost] {
+  flex-shrink: 0;
+  background: var(--cost-color, var(--muted));
+  transition: width 160ms ease;
+}
+
+.cost-legend dt {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.cost-legend dt::before {
+  flex: 0 0 auto;
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  border-radius: 0.18rem;
+  background: var(--cost-color, var(--muted));
+  content: "";
+}
+
+.cost-legend dd {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 0.65rem;
+}
+
+.cost-share {
+  min-inline-size: 2.25rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.nonprincipal-summary {
+  margin-top: 1rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--surface-subtle);
 }
 
 .horizon h3 {
@@ -418,7 +492,9 @@ summary {
   }
 
   .results-jump {
-    display: inline-block;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
     margin-top: 0.5rem;
     font-size: 0.875rem;
     font-weight: 650;
@@ -446,7 +522,7 @@ summary {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bar > span {
+  .bar > span, .ownership-bar > [data-cost] {
     transition: none;
   }
 }

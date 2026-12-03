@@ -1,4 +1,5 @@
 import { calculate, defaults } from './finance.mjs?v=2';
+import { currencyOffset, currencyText, groupCurrency } from './currency.mjs';
 
 const form = document.querySelector('#assumptions');
 const error = document.querySelector('#form-error');
@@ -18,6 +19,7 @@ const dollars = new Intl.NumberFormat('en-US', {
 const signedDollars = new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', maximumFractionDigits: 0, signDisplay: 'exceptZero',
 });
+const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 const wholeDollars = value => Math.sign(value) * Math.round(Math.abs(value));
 const money = value => dollars.format(wholeDollars(value) || 0);
 const signedMoney = value => signedDollars.format(value);
@@ -41,24 +43,39 @@ function showError(message = '', input) {
   error.hidden = resultsStatus.hidden = !message;
 }
 
+function inputValue(input) {
+  if (!input.hasAttribute('data-currency')) return input.valueAsNumber;
+  const amount = currencyText(input.value);
+  return amount === null ? NaN : Number(amount);
+}
+
+function validValue(input, value) {
+  const minimum = input.dataset.min;
+  return input.validity.valid && Number.isFinite(value) && (minimum === undefined || value >= Number(minimum));
+}
+
 function updateActiveFields() {
   const price = inputs.get('price');
   const down = inputs.get('down');
   const pmi = inputs.get('pmi');
   const override = inputs.get('annualTaxOverride');
 
-  const allCash = price.validity.valid && down.validity.valid && price.valueAsNumber === down.valueAsNumber;
+  const priceAmount = inputValue(price);
+  const allCash = validValue(price, priceAmount) && priceAmount === inputValue(down);
   inputs.get('rate').disabled = pmi.disabled = allCash;
-  inputs.get('pmiMonths').disabled = allCash || !(pmi.valueAsNumber > 0);
+  inputs.get('pmiMonths').disabled = allCash || !(inputValue(pmi) > 0);
 
-  const hasOverride = override.validity.valid && Number.isFinite(override.valueAsNumber);
+  const hasOverride = validValue(override, inputValue(override));
   inputs.get('taxRate').disabled = inputs.get('annualAssessments').disabled = hasOverride;
 }
 
-function inputError(input) {
+function inputError(input, value) {
   if (input.name === 'pmiMonths') return 'Enter 1 to 360 whole months for mortgage insurance.';
   const label = input.labels[0].textContent.trim().toLowerCase();
-  if (input.validity.rangeUnderflow) return `Enter at least ${input.min} for ${label}.`;
+  const minimum = input.dataset.min ?? input.min;
+  if (input.validity.rangeUnderflow || (minimum !== '' && value < Number(minimum))) {
+    return `Enter at least ${minimum} for ${label}.`;
+  }
   if (input.validity.rangeOverflow) return `Enter at most ${input.max} for ${label}.`;
   return `Enter a valid value for ${label}.`;
 }
@@ -72,15 +89,16 @@ function readAssumptions() {
       assumptions[name] = defaults[name];
       continue;
     }
-    if (name === 'annualTaxOverride' && input.value === '' && !input.validity.badInput) {
+    if (name === 'annualTaxOverride' && input.value.trim() === '') {
       assumptions[name] = null;
       continue;
     }
-    if (input.value === '' || !input.validity.valid || !Number.isFinite(input.valueAsNumber)) {
-      showError(inputError(input), input);
+    const value = inputValue(input);
+    if (!validValue(input, value)) {
+      showError(inputError(input, value), input);
       return null;
     }
-    assumptions[name] = input.valueAsNumber;
+    assumptions[name] = value;
   }
 
   if (assumptions.down > assumptions.price) {
@@ -93,24 +111,51 @@ function readAssumptions() {
 
 function renderBreakdown(month) {
   const items = [
-    ['Mortgage principal', month.principal],
-    ['Mortgage interest', month.interest],
-    ['Property tax and assessments', month.tax],
-    ['HOA dues', month.hoa],
-    ['Homeowners insurance', month.insurance],
-    ['Expected maintenance', month.maintenance],
-    ['Mortgage insurance', month.pmi],
+    ['principal', 'Mortgage principal'],
+    ['interest', 'Mortgage interest'],
+    ['tax', 'Property tax and assessments'],
+    ['hoa', 'HOA dues'],
+    ['insurance', 'Homeowners insurance'],
+    ['maintenance', 'Expected maintenance'],
+    ['pmi', 'Mortgage insurance'],
   ];
 
-  document.querySelector('#monthly-breakdown').replaceChildren(...items.map(([label, value]) => {
+  const segments = [];
+  const rows = items.map(([key, label]) => {
+    const amount = month[key];
+    const share = month.own > 0 ? amount / month.own : 0;
+    const shareText = share > 0 && share < 0.001 ? '<0.1%' : percent.format(share);
+    if (share > 0) {
+      const segment = document.createElement('span');
+      segment.dataset.cost = key;
+      segment.style.flexBasis = `${share * 100}%`;
+      segment.title = `${label} · ${money(amount)} · ${shareText}`;
+      segments.push(segment);
+    }
+
     const row = document.createElement('div');
+    row.dataset.cost = key;
     const term = document.createElement('dt');
-    const amount = document.createElement('dd');
+    const description = document.createElement('dd');
+    const cost = document.createElement('span');
+    const portion = document.createElement('span');
     term.textContent = label;
-    amount.textContent = money(value);
-    row.append(term, amount);
+    cost.className = 'cost-value';
+    cost.textContent = money(amount);
+    portion.className = 'cost-share';
+    portion.textContent = shareText;
+    description.append(cost, ' ', portion);
+    row.append(term, description);
     return row;
-  }));
+  });
+  document.querySelector('#ownership-bar').replaceChildren(...segments);
+  document.querySelector('#monthly-breakdown').replaceChildren(...rows);
+}
+
+function showCostGap(period, amount, moreLabel, evenLabel) {
+  const higher = amount > 0 ? 'Buying' : 'Renting';
+  show(`${period}-direction`, amount === 0 ? evenLabel : `${higher} costs more ${moreLabel}`);
+  show(period === 'month' ? 'month-difference' : 'annual-difference', money(Math.abs(amount)));
 }
 
 function render() {
@@ -131,8 +176,9 @@ function render() {
 
   show('rent-monthly', money(month.rent));
   show('own-monthly', money(month.own));
-  show('month-difference', signedMoney(wholeDollars(month.own) - wholeDollars(month.rent)));
-  show('annual-difference', signedMoney(firstYear.difference));
+  showCostGap('month', wholeDollars(month.own) - wholeDollars(month.rent), 'per month', 'Same monthly cost');
+  showCostGap('year', wholeDollars(firstYear.difference), 'in year one', 'Same first-year cost');
+  show('down-share', `${percent.format(assumptions.down / assumptions.price)} of the purchase price`);
   show('loan-summary', loan === 0 ? 'All-cash purchase.' : `Initial monthly budget on a ${money(loan)} loan.`);
   show('nonprincipal', money(month.nonPrincipal));
   renderBreakdown(month);
@@ -159,42 +205,84 @@ function render() {
 }
 
 function syncSlider({ control, input, minimum, maximum }) {
-  const value = input.valueAsNumber;
-  if (!input.validity.valid || !Number.isFinite(value)) return;
+  const value = inputValue(input);
+  if (!validValue(input, value)) return;
   control.min = Math.min(minimum, value);
   control.max = Math.max(maximum, value);
   control.value = value;
 }
 
+function setInputValue(input, value) {
+  input.value = input.hasAttribute('data-currency') ? groupCurrency(String(value)) : value;
+}
+
 function reset() {
-  for (const [name, input] of inputs) input.value = defaults[name] ?? '';
+  for (const [name, input] of inputs) setInputValue(input, defaults[name] ?? '');
   sliders.forEach(syncSlider);
   render();
 }
 
+function formatCurrencyInput(input) {
+  const source = input.value;
+  const ungrouped = source.replaceAll(',', '');
+  if (!/^-?\d*(?:\.\d*)?$/.test(ungrouped)) return;
+
+  const formatted = groupCurrency(ungrouped);
+  if (formatted === source) return;
+  const { selectionStart, selectionEnd, selectionDirection } = input;
+  input.value = formatted;
+  input.setSelectionRange(
+    currencyOffset(source, formatted, selectionStart),
+    currencyOffset(source, formatted, selectionEnd),
+    selectionDirection,
+  );
+}
+
 function updateFromInput(target) {
+  if (target.hasAttribute('data-currency')) formatCurrencyInput(target);
   const slider = sliders.find(({ control, input }) => target === control || target === input);
-  if (slider && target === slider.control) slider.input.value = slider.control.value;
+  if (slider && target === slider.control) setInputValue(slider.input, slider.control.value);
   else if (slider) syncSlider(slider);
   render();
 }
 
-form.addEventListener('input', event => updateFromInput(event.target));
+form.addEventListener('input', event => {
+  if (!event.isComposing) updateFromInput(event.target);
+});
+
+form.addEventListener('compositionend', event => updateFromInput(event.target));
+
+// Delete the adjacent digit when the caret meets an inserted separator.
+form.addEventListener('beforeinput', event => {
+  const input = event.target;
+  if (!input.hasAttribute('data-currency') || !event.cancelable) return;
+  const { selectionStart: caret, selectionEnd, value } = input;
+  if (caret !== selectionEnd) return;
+
+  let start;
+  if (event.inputType === 'deleteContentBackward' && value[caret - 1] === ',') start = caret - 2;
+  if (event.inputType === 'deleteContentForward' && value[caret] === ',') start = caret;
+  if (start === undefined || currencyText(value) === null) return;
+
+  event.preventDefault();
+  input.setRangeText('', start, start + 2, 'start');
+  updateFromInput(input);
+});
 
 form.addEventListener('paste', event => {
   const input = event.target;
   if (!input.matches('input[data-currency]')) return;
-  const text = event.clipboardData?.getData('text').trim();
-  if (!text || !/[$,−]/.test(text)) return;
+  const text = event.clipboardData?.getData('text');
+  if (!text) return;
 
   event.preventDefault();
-  const parts = text.replace(/^−/, '-').match(/^(-?)\s*\$?\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)$/);
-  if (!parts) {
+  const amount = currencyText(text);
+  if (amount === null) {
     showError('Paste a dollar amount such as $1,500.00.', input);
     return;
   }
 
-  input.value = parts[1] + parts[2].replaceAll(',', '');
+  input.setRangeText(amount, input.selectionStart, input.selectionEnd, 'end');
   updateFromInput(input);
 });
 
@@ -202,6 +290,10 @@ form.addEventListener('submit', event => event.preventDefault());
 form.addEventListener('reset', event => {
   event.preventDefault();
   reset();
+});
+
+document.querySelector('#edit-projections').addEventListener('click', () => {
+  document.querySelector('#projection-settings').open = true;
 });
 
 reset();

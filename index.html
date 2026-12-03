@@ -6,8 +6,8 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="Compare the monthly costs and 5- and 10-year financial outcomes of renting and buying a home.">
   <title>Rent vs. Buy Calculator</title>
-  <link rel="stylesheet" href="./styles.css?v=2">
-  <script type="module" src="./app.mjs?v=2"></script>
+  <link rel="stylesheet" href="./styles.css?v=3">
+  <script type="module" src="./app.mjs?v=3"></script>
 </head>
 <body>
   <main>
@@ -25,19 +25,29 @@
         <div class="section-head">
           <h2>Your assumptions</h2>
           <p>Illustrative San José example. All amounts are in USD.</p>
-          <a class="results-jump" href="#monthly-results">See your results</a>
+          <nav class="results-jump" aria-label="Jump to results">
+            <a href="#monthly-results">Monthly costs</a>
+            <a href="#projection-results">5- and 10-year results</a>
+          </nav>
         </div>
         <p id="form-error" class="form-error" role="status" hidden></p>
         <fieldset>
-          <legend>Home and loan</legend>
+          <legend>Home and financing</legend>
           <div class="field">
             <label for="price">Home purchase price</label>
-            <div class="number"><span aria-hidden="true">$</span><input id="price" name="price" type="number" min="1" step="any" inputmode="decimal" value="1500000" data-currency required></div>
+            <div class="number"><span aria-hidden="true">$</span><input id="price" name="price" type="text" inputmode="decimal" value="1,500,000" data-currency data-min="1" required></div>
             <input id="price-slider" class="slider" type="range" min="200000" max="5000000" step="25000" value="1500000" data-slider-for="price" aria-label="Home purchase price slider">
           </div>
           <div class="field">
+            <label for="rent">Comparable monthly rent</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="rent" name="rent" type="text" inputmode="decimal" value="4,800" aria-describedby="rent-hint" data-currency data-min="0" required></div>
+            <input id="rent-slider" class="slider" type="range" min="0" max="12000" step="50" value="4800" data-slider-for="rent" aria-label="Monthly rent slider">
+            <p id="rent-hint" class="hint">Use a similar home in the same area, including recurring renter fees and insurance.</p>
+          </div>
+          <div class="field">
             <label for="down">Down payment</label>
-            <div class="number"><span aria-hidden="true">$</span><input id="down" name="down" type="number" min="0" step="any" inputmode="decimal" value="500000" data-currency required></div>
+            <div class="number"><span aria-hidden="true">$</span><input id="down" name="down" type="text" inputmode="decimal" value="500,000" aria-describedby="down-share" data-currency data-min="0" required></div>
+            <p id="down-share" class="hint"></p>
           </div>
           <div class="field">
             <label for="rate">30-year fixed mortgage rate</label>
@@ -45,7 +55,7 @@
           </div>
           <div class="field">
             <label for="pmi">Monthly mortgage insurance</label>
-            <div class="number"><span aria-hidden="true">$</span><input id="pmi" name="pmi" type="number" min="0" step="any" inputmode="decimal" value="0" aria-describedby="pmi-hint" data-currency required></div>
+            <div class="number"><span aria-hidden="true">$</span><input id="pmi" name="pmi" type="text" inputmode="decimal" value="0" aria-describedby="pmi-hint" data-currency data-min="0" required></div>
           </div>
           <div class="field">
             <label for="pmiMonths">Months of mortgage insurance</label>
@@ -62,24 +72,24 @@
           </div>
           <div class="field">
             <label for="annualAssessments">Annual fixed assessments</label>
-            <div class="number"><span aria-hidden="true">$</span><input id="annualAssessments" name="annualAssessments" type="number" min="0" step="any" inputmode="decimal" value="0" aria-describedby="tax-hint" data-currency required></div>
+            <div class="number"><span aria-hidden="true">$</span><input id="annualAssessments" name="annualAssessments" type="text" inputmode="decimal" value="0" aria-describedby="tax-hint" data-currency data-min="0" required></div>
           </div>
           <div class="field">
             <label for="annualTaxOverride">Annual property tax override <span class="optional">(optional)</span></label>
-            <div class="number"><span aria-hidden="true">$</span><input id="annualTaxOverride" name="annualTaxOverride" type="number" min="0" step="any" inputmode="decimal" aria-describedby="tax-hint" data-currency></div>
+            <div class="number"><span aria-hidden="true">$</span><input id="annualTaxOverride" name="annualTaxOverride" type="text" inputmode="decimal" aria-describedby="tax-hint" data-currency data-min="0"></div>
             <p id="tax-hint" class="hint">Use the parcel's estimated taxes after purchase. An annual override replaces both the rate calculation and fixed assessments.</p>
           </div>
           <div class="field">
             <label for="hoa">Monthly HOA dues</label>
-            <div class="number"><span aria-hidden="true">$</span><input id="hoa" name="hoa" type="number" min="0" step="any" inputmode="decimal" value="600" data-currency required></div>
+            <div class="number"><span aria-hidden="true">$</span><input id="hoa" name="hoa" type="text" inputmode="decimal" value="600" data-currency data-min="0" required></div>
           </div>
           <div class="field">
             <label for="insurance">Monthly homeowner insurance</label>
-            <div class="number"><span aria-hidden="true">$</span><input id="insurance" name="insurance" type="number" min="0" step="any" inputmode="decimal" value="175" data-currency required></div>
+            <div class="number"><span aria-hidden="true">$</span><input id="insurance" name="insurance" type="text" inputmode="decimal" value="175" data-currency data-min="0" required></div>
           </div>
           <div class="field">
             <label for="maintenance">Expected monthly maintenance</label>
-            <div class="number"><span aria-hidden="true">$</span><input id="maintenance" name="maintenance" type="number" min="0" step="any" inputmode="decimal" value="325" data-currency required></div>
+            <div class="number"><span aria-hidden="true">$</span><input id="maintenance" name="maintenance" type="text" inputmode="decimal" value="325" data-currency data-min="0" required></div>
           </div>
         </fieldset>
 
@@ -87,26 +97,16 @@
           <legend>Closing costs</legend>
           <div class="field">
             <label for="closingCosts">Buyer transaction costs</label>
-            <div class="number"><span aria-hidden="true">$</span><input id="closingCosts" name="closingCosts" type="number" min="0" step="any" inputmode="decimal" value="22500" aria-describedby="closing-hint" data-currency required></div>
+            <div class="number"><span aria-hidden="true">$</span><input id="closingCosts" name="closingCosts" type="text" inputmode="decimal" value="22,500" aria-describedby="closing-hint" data-currency data-min="0" required></div>
           </div>
           <div class="field">
             <label for="cashToCloseOffset">Cash due adjustment</label>
-            <div class="number"><span aria-hidden="true">$</span><input id="cashToCloseOffset" name="cashToCloseOffset" type="number" step="any" value="0" aria-describedby="closing-hint" data-currency required></div>
+            <div class="number"><span aria-hidden="true">$</span><input id="cashToCloseOffset" name="cashToCloseOffset" type="text" value="0" aria-describedby="closing-hint" data-currency required></div>
             <p id="closing-hint" class="hint">Enter transaction fees paid in cash, after credits. Add prepaids and escrow deposits to the cash due adjustment, and subtract amounts already paid. This adjustment affects the cash due estimate only.</p>
           </div>
         </fieldset>
 
-        <fieldset>
-          <legend>Comparable rent</legend>
-          <div class="field">
-            <label for="rent">Monthly rent</label>
-            <div class="number"><span aria-hidden="true">$</span><input id="rent" name="rent" type="number" min="0" step="any" inputmode="decimal" value="4800" aria-describedby="rent-hint" data-currency required></div>
-            <input id="rent-slider" class="slider" type="range" min="0" max="12000" step="50" value="4800" data-slider-for="rent" aria-label="Monthly rent slider">
-            <p id="rent-hint" class="hint">Compare homes of similar size and condition in the same area. Include recurring renter fees or insurance in your rent estimate.</p>
-          </div>
-        </fieldset>
-
-        <details class="projection-settings">
+        <details id="projection-settings" class="projection-settings">
           <summary>5- and 10-year assumptions</summary>
           <div class="field">
             <label for="rentGrowth">Annual rent growth</label>
@@ -144,20 +144,40 @@
             <p>Initial recurring budget, including estimated maintenance. Closing costs are shown separately.</p>
           </div>
           <div class="twocol">
-            <div class="tile rent-tile"><p>Renting</p><div class="total" id="rent-monthly">—</div></div>
-            <div class="tile own-tile"><p>Owning</p><div class="total" id="own-monthly">—</div></div>
-          </div>
-          <div class="comparison-bars" aria-hidden="true">
-            <div class="bar"><span id="rent-bar"></span></div>
-            <div class="bar"><span id="own-bar"></span></div>
+            <div class="tile rent-tile">
+              <p>Renting</p>
+              <div class="total" id="rent-monthly">—</div>
+              <div class="bar" aria-hidden="true"><span id="rent-bar"></span></div>
+            </div>
+            <div class="tile own-tile">
+              <p>Owning</p>
+              <div class="total" id="own-monthly">—</div>
+              <div class="bar" aria-hidden="true"><span id="own-bar"></span></div>
+            </div>
           </div>
           <div class="twocol section-divider">
-            <div><p class="metric-label">Owning minus renting / month</p><div class="metric" id="month-difference">—</div></div>
-            <div><p class="metric-label">Owning minus renting / first 12 months</p><div class="metric" id="annual-difference">—</div></div>
+            <div><p class="metric-label" id="month-direction">First month difference</p><div class="metric" id="month-difference">—</div></div>
+            <div><p class="metric-label" id="year-direction">First year difference</p><div class="metric" id="annual-difference">—</div></div>
           </div>
         </section>
 
-        <section class="panel" aria-labelledby="projection-heading">
+        <section class="panel" aria-labelledby="breakdown-heading">
+          <div class="section-head">
+            <h2 id="breakdown-heading">Ownership breakdown</h2>
+            <p id="loan-summary"></p>
+          </div>
+          <div id="ownership-bar" class="ownership-bar" aria-hidden="true"></div>
+          <dl id="monthly-breakdown" class="breakdown cost-legend"></dl>
+          <div class="nonprincipal-summary">
+            <div class="row">
+              <h3>Non-principal outflow</h3>
+              <div class="metric" id="nonprincipal">—</div>
+            </div>
+            <p class="hint">Mortgage principal builds equity. The projection treats expected maintenance as money spent over time.</p>
+          </div>
+        </section>
+
+        <section id="projection-results" class="panel" aria-labelledby="projection-heading">
           <div class="section-head">
             <h2 id="projection-heading">Where you'd stand after 5 or 10 years</h2>
             <p>Estimated net position after selling the home at each horizon. The renter invests the equivalent of the buyer's down payment and transaction costs. Each month, whichever option costs less invests the difference.</p>
@@ -181,6 +201,7 @@
             </section>
           </div>
           <p class="hint after-tiles">Values are in future dollars. The sale estimate subtracts selling costs and any remaining mortgage balance. Income tax effects are excluded.</p>
+          <a id="edit-projections" class="settings-link" href="#projection-settings">Change projection assumptions</a>
         </section>
 
         <section class="panel" aria-labelledby="closing-heading">
@@ -196,18 +217,6 @@
           </dl>
         </section>
 
-        <section class="panel" aria-labelledby="breakdown-heading">
-          <div class="section-head">
-            <h2 id="breakdown-heading">Ownership breakdown</h2>
-            <p id="loan-summary"></p>
-          </div>
-          <dl id="monthly-breakdown" class="breakdown"></dl>
-          <div class="section-divider row">
-            <h3>Non-principal outflow</h3>
-            <div class="metric" id="nonprincipal">—</div>
-          </div>
-          <p class="hint">Mortgage principal builds equity. The projection treats expected maintenance as money spent over time.</p>
-        </section>
       </div>
     </div>
     <footer class="panel notes">
