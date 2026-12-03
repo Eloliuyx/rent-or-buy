@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Compare the monthly costs and 5- and 10-year financial outcomes of renting and buying a home.">
+  <title>Rent vs. Buy Calculator</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <div>
+        <h1>Rent vs. buy calculator</h1>
+        <p>Compare what it costs to rent or buy today and what each choice could leave you with in 5 or 10 years.</p>
+      </div>
+      <button id="reset" type="reset" form="assumptions">Reset example</button>
+    </header>
+
+    <noscript><p class="panel">Enable JavaScript to use the calculator. Your inputs stay in your browser.</p></noscript>
+    <div class="layout">
+      <form id="assumptions" class="panel assumptions" novalidate>
+        <div class="section-head">
+          <h2>Your assumptions</h2>
+          <p>Illustrative San José example. All amounts are in USD.</p>
+          <a class="results-jump" href="#monthly-results">See your results</a>
+        </div>
+        <p id="form-error" class="form-error" role="status" hidden></p>
+        <fieldset>
+          <legend>Home and loan</legend>
+          <div class="field">
+            <label for="price">Home purchase price</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="price" name="price" type="number" min="1" step="any" inputmode="decimal" value="1500000" required></div>
+            <input id="price-slider" class="slider" type="range" min="200000" max="5000000" step="25000" value="1500000" data-slider-for="price" aria-label="Home purchase price slider">
+          </div>
+          <div class="field">
+            <label for="down">Down payment</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="down" name="down" type="number" min="0" step="any" inputmode="decimal" value="500000" required></div>
+          </div>
+          <div class="field">
+            <label for="rate">30-year fixed mortgage rate</label>
+            <div class="number"><input id="rate" name="rate" type="number" min="0" step="any" inputmode="decimal" value="7.21" required><span aria-hidden="true">%</span></div>
+          </div>
+          <div class="field">
+            <label for="pmi">Monthly mortgage insurance</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="pmi" name="pmi" type="number" min="0" step="any" inputmode="decimal" value="0" aria-describedby="pmi-hint" required></div>
+          </div>
+          <div class="field">
+            <label for="pmiMonths">Months of mortgage insurance</label>
+            <div class="number"><input id="pmiMonths" name="pmiMonths" type="number" min="0" max="360" step="1" inputmode="numeric" value="60" aria-describedby="pmi-hint" required></div>
+            <p id="pmi-hint" class="hint">Enter the cost and expected duration from your lender if applicable. Conventional loans often require PMI below 20% down.</p>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Ownership costs</legend>
+          <div class="field">
+            <label for="taxRate">Annual property tax rate</label>
+            <div class="number"><input id="taxRate" name="taxRate" type="number" min="0" step="any" inputmode="decimal" value="1.2" aria-describedby="tax-hint" required><span aria-hidden="true">%</span></div>
+          </div>
+          <div class="field">
+            <label for="annualAssessments">Annual fixed assessments</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="annualAssessments" name="annualAssessments" type="number" min="0" step="any" inputmode="decimal" value="0" aria-describedby="tax-hint" required></div>
+          </div>
+          <div class="field">
+            <label for="annualTaxOverride">Annual property tax override <span class="optional">(optional)</span></label>
+            <div class="number"><span aria-hidden="true">$</span><input id="annualTaxOverride" name="annualTaxOverride" type="number" min="0" step="any" inputmode="decimal" aria-describedby="tax-hint"></div>
+            <p id="tax-hint" class="hint">Use the parcel's estimated taxes after purchase. An annual override replaces both the rate calculation and fixed assessments.</p>
+          </div>
+          <div class="field">
+            <label for="hoa">Monthly HOA dues</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="hoa" name="hoa" type="number" min="0" step="any" inputmode="decimal" value="600" required></div>
+          </div>
+          <div class="field">
+            <label for="insurance">Monthly homeowner insurance</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="insurance" name="insurance" type="number" min="0" step="any" inputmode="decimal" value="175" required></div>
+          </div>
+          <div class="field">
+            <label for="maintenance">Monthly maintenance reserve</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="maintenance" name="maintenance" type="number" min="0" step="any" inputmode="decimal" value="325" required></div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Closing costs</legend>
+          <div class="field">
+            <label for="closingCosts">Buyer transaction costs</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="closingCosts" name="closingCosts" type="number" min="0" step="any" inputmode="decimal" value="22500" aria-describedby="closing-hint" required></div>
+          </div>
+          <div class="field">
+            <label for="cashToCloseOffset">Cash due adjustment</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="cashToCloseOffset" name="cashToCloseOffset" type="number" step="any" inputmode="decimal" value="0" aria-describedby="closing-hint" required></div>
+            <p id="closing-hint" class="hint">Enter net fees as transaction costs. For cash due at closing, add prepaids and escrow deposits, and subtract amounts already paid.</p>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Comparable rent</legend>
+          <div class="field">
+            <label for="rent">Monthly rent</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="rent" name="rent" type="number" min="0" step="any" inputmode="decimal" value="4800" aria-describedby="rent-hint" required></div>
+            <input id="rent-slider" class="slider" type="range" min="0" max="12000" step="50" value="4800" data-slider-for="rent" aria-label="Monthly rent slider">
+            <p id="rent-hint" class="hint">Compare homes of similar size and condition in the same area. Include recurring renter fees or insurance in your rent estimate.</p>
+          </div>
+        </fieldset>
+
+        <details class="projection-settings">
+          <summary>5- and 10-year assumptions</summary>
+          <div class="field">
+            <label for="rentGrowth">Annual rent growth</label>
+            <div class="number"><input id="rentGrowth" name="rentGrowth" type="number" min="-99.99" step="any" inputmode="decimal" value="3" required><span aria-hidden="true">%</span></div>
+          </div>
+          <div class="field">
+            <label for="appreciation">Annual home appreciation</label>
+            <div class="number"><input id="appreciation" name="appreciation" type="number" min="-99.99" step="any" inputmode="decimal" value="3" required><span aria-hidden="true">%</span></div>
+          </div>
+          <div class="field">
+            <label for="investmentReturn">Annual investment return</label>
+            <div class="number"><input id="investmentReturn" name="investmentReturn" type="number" min="-99.99" step="any" inputmode="decimal" value="4" required><span aria-hidden="true">%</span></div>
+          </div>
+          <div class="field">
+            <label for="ownerCostGrowth">Annual HOA, insurance and maintenance growth</label>
+            <div class="number"><input id="ownerCostGrowth" name="ownerCostGrowth" type="number" min="-99.99" step="any" inputmode="decimal" value="3" required><span aria-hidden="true">%</span></div>
+          </div>
+          <div class="field">
+            <label for="assessedValueGrowth">Annual growth in assessed value</label>
+            <div class="number"><input id="assessedValueGrowth" name="assessedValueGrowth" type="number" min="-99.99" step="any" inputmode="decimal" value="2" aria-describedby="assessment-growth-hint" required><span aria-hidden="true">%</span></div>
+            <p id="assessment-growth-hint" class="hint">Applies to the tax based on assessed value or the annual override. Separately entered fixed assessments stay flat.</p>
+          </div>
+          <div class="field">
+            <label for="saleCostRate">Selling costs as a share of sale price</label>
+            <div class="number"><input id="saleCostRate" name="saleCostRate" type="number" min="0" max="100" step="any" inputmode="decimal" value="6" required><span aria-hidden="true">%</span></div>
+          </div>
+        </details>
+      </form>
+
+      <div class="stack" id="results">
+        <section id="monthly-results" class="panel" aria-labelledby="monthly-heading">
+          <div class="section-head">
+            <h2 id="monthly-heading">Monthly cash outflow</h2>
+            <p>First month, including the owner's maintenance reserve.</p>
+          </div>
+          <div class="twocol">
+            <div class="tile rent-tile"><p>Renting</p><div class="total" id="rent-monthly">—</div></div>
+            <div class="tile own-tile"><p>Owning</p><div class="total" id="own-monthly">—</div></div>
+          </div>
+          <div class="comparison-bars" aria-hidden="true">
+            <div class="bar"><span id="rent-bar"></span></div>
+            <div class="bar"><span id="own-bar"></span></div>
+          </div>
+          <div class="twocol section-divider">
+            <div><p class="metric-label">Owning minus renting / month</p><div class="metric" id="month-difference">—</div></div>
+            <div><p class="metric-label">Owning minus renting / annualized</p><div class="metric" id="annual-difference">—</div></div>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="projection-heading">
+          <div class="section-head">
+            <h2 id="projection-heading">Where you'd stand after 5 or 10 years</h2>
+            <p>Estimated net position after selling the home at each horizon. The renter invests the equivalent of the buyer's down payment and transaction costs. Each month, whichever option costs less invests the difference.</p>
+          </div>
+          <div class="twocol horizon-grid">
+            <section class="tile horizon" aria-labelledby="year-5-heading">
+              <h3 id="year-5-heading">After 5 years</h3>
+              <dl class="breakdown">
+                <div><dt>Rent</dt><dd id="year-5-rent">—</dd></div>
+                <div><dt>Buy</dt><dd id="year-5-buy">—</dd></div>
+              </dl>
+              <p id="year-5-gap" class="outcome">—</p>
+            </section>
+            <section class="tile horizon" aria-labelledby="year-10-heading">
+              <h3 id="year-10-heading">After 10 years</h3>
+              <dl class="breakdown">
+                <div><dt>Rent</dt><dd id="year-10-rent">—</dd></div>
+                <div><dt>Buy</dt><dd id="year-10-buy">—</dd></div>
+              </dl>
+              <p id="year-10-gap" class="outcome">—</p>
+            </section>
+          </div>
+          <p class="hint after-tiles">Values are in future dollars. The sale estimate subtracts selling costs and any remaining mortgage balance. Income tax effects are excluded.</p>
+        </section>
+
+        <section class="panel" aria-labelledby="closing-heading">
+          <div class="section-head">
+            <h2 id="closing-heading">Estimated cash due at closing</h2>
+            <p>Initial cash requirement based on the purchase inputs.</p>
+          </div>
+          <div class="total" id="cash-to-close">—</div>
+          <dl class="breakdown section-divider">
+            <div><dt>Down payment</dt><dd id="cash-down">—</dd></div>
+            <div><dt>Buyer transaction costs</dt><dd id="cash-closing">—</dd></div>
+            <div id="cash-adjustment-row" hidden><dt>Cash due adjustment</dt><dd id="cash-adjustment">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="panel" aria-labelledby="breakdown-heading">
+          <div class="section-head">
+            <h2 id="breakdown-heading">Ownership breakdown</h2>
+            <p>First month on a <strong id="loan-amount">—</strong> loan.</p>
+          </div>
+          <dl id="monthly-breakdown" class="breakdown"></dl>
+          <div class="section-divider row">
+            <h3>Non-principal outflow</h3>
+            <div class="metric" id="nonprincipal">—</div>
+          </div>
+          <p class="hint">Mortgage principal builds equity. The maintenance reserve accounts for repairs that may occur irregularly.</p>
+        </section>
+      </div>
+    </div>
+    <footer class="panel notes">
+      <h2>Using these estimates</h2>
+      <p>California generally reassesses a home after a sale. Use the assessed tax and regular charges expected for the next full year in the monthly comparison. Estimate any supplemental bill separately to plan for when it will be due. <a href="https://www.sccassessor.org/apps/supplementaltaxestimator.aspx">Santa Clara County supplemental tax estimator</a></p>
+      <p>Use property-specific HOA dues, insurance, and maintenance estimates. Get financing costs and estimated cash at closing from your lender. The projections omit tax deductions, capital gains tax, supplemental bills, and other one-time costs unless reflected in your inputs. <a href="https://www.consumerfinance.gov/owning-a-home/loan-estimate/">CFPB Loan Estimate guide</a></p>
+      <p>Inputs stay in your browser.</p>
+    </footer>
+  </main>
+</body>
+</html>
