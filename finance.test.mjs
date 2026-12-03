@@ -62,8 +62,11 @@ test('cash purchase invests the owner’s monthly savings while the renter inves
 
 test('when the cheaper option changes, savings go to each side in the applicable months', () => {
   const { projections: [fiveYears] } = calculate({ ...flat, price: 100, down: 100, hoa: 150, rent: 100, rentGrowth: 100 });
-  assert.equal(fiveYears.renterInvestments, 100 + 12 * 50);
+  assert.equal(fiveYears.renterUpfrontBalance, 100);
+  assert.equal(fiveYears.renterMonthlyBalance, 12 * 50);
+  assert.equal(fiveYears.renterInvestments, 100 + fiveYears.renterMonthlyBalance);
   assert.equal(fiveYears.ownerInvestments, 12 * (50 + 250 + 650 + 1_450));
+  assert.equal(fiveYears.drivers.investedMonthlySavings, fiveYears.ownerInvestments - 12 * 50);
 });
 
 test('parcel charges stay flat and an all-in annual tax override takes precedence', () => {
@@ -115,10 +118,35 @@ test('compound investment returns and sale estimates use the selected horizon', 
   }
 });
 
+test('the signed drivers reconcile to the 5- and 10-year gaps with financed and cash purchases', () => {
+  const loan = calculate({ price: 800_000, down: 200_000, appreciation: -3, investmentReturn: 5 });
+  const cash = calculate({ price: 800_000, down: 800_000, appreciation: -3, investmentReturn: -5 });
+  for (const result of [loan, cash]) {
+    for (const projection of result.projections) {
+      const { drivers } = projection;
+      assert.ok(drivers.homePriceChange < 0);
+      near(drivers.homePriceChange, 800_000 * (0.97 ** projection.years - 1));
+      near(drivers.principalRepaid, result.loan - projection.mortgageBalance);
+      near(drivers.transactionCosts, -(defaults.closingCosts + projection.saleCosts));
+      near(projection.renterNet, projection.renterUpfrontBalance + projection.renterMonthlyBalance);
+      near(Object.values(drivers).reduce((sum, amount) => sum + amount, 0), projection.difference);
+    }
+  }
+  for (const { drivers } of loan.projections) {
+    assert.ok(drivers.principalRepaid > 0);
+    assert.ok(drivers.upfrontInvestmentReturn < 0);
+  }
+  for (const { drivers } of cash.projections) {
+    assert.equal(drivers.principalRepaid, 0);
+    assert.ok(drivers.upfrontInvestmentReturn > 0);
+  }
+});
+
 test('validates invalid loan, growth and required/optional numeric inputs', () => {
   assert.throws(() => calculate({ price: 10, down: 11 }), /Down payment/);
   assert.throws(() => calculate({ investmentReturn: -100 }), /growth rate/);
   assert.throws(() => calculate({ pmiMonths: 360.5 }), /mortgage insurance/);
   assert.throws(() => calculate({ annualTaxOverride: -1 }), /annual tax/);
   assert.throws(() => calculate({ rent: Number.NaN }), /rent/);
+  assert.throws(() => calculate({ ...flat, price: 1.1e308, down: 0, closingCosts: 1e308, saleCostRate: 100, investmentReturn: -90 }), /numerical range/);
 });

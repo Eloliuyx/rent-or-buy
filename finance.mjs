@@ -72,7 +72,8 @@ export function calculate(overrides = {}) {
   let firstYearOwn = 0;
   let mortgageBalance = loan;
   let ownerInvestments = 0;
-  let renterInvestments = purchaseOutlay;
+  let renterUpfrontBalance = purchaseOutlay;
+  let renterMonthlyBalance = 0;
 
   for (let year = 0; year < 10; year += 1) {
     const ownerCostFactor = (1 + input.ownerCostGrowth / 100) ** year;
@@ -99,7 +100,8 @@ export function calculate(overrides = {}) {
 
       // Each household has the same housing budget. Its cheaper option can invest the monthly savings.
       ownerInvestments = ownerInvestments * monthlyInvestmentFactor + Math.max(0, -difference);
-      renterInvestments = renterInvestments * monthlyInvestmentFactor + Math.max(0, difference);
+      renterUpfrontBalance *= monthlyInvestmentFactor;
+      renterMonthlyBalance = renterMonthlyBalance * monthlyInvestmentFactor + Math.max(0, difference);
     }
 
     const years = year + 1;
@@ -108,10 +110,19 @@ export function calculate(overrides = {}) {
       const saleCosts = homeValue * (input.saleCostRate / 100);
       const netSaleProceeds = homeValue - saleCosts - mortgageBalance;
       const ownerNet = netSaleProceeds + ownerInvestments;
+      const renterInvestments = renterUpfrontBalance + renterMonthlyBalance;
       const renterNet = renterInvestments;
+      const drivers = {
+        homePriceChange: homeValue - input.price,
+        principalRepaid: loan - mortgageBalance,
+        transactionCosts: 0 - (input.closingCosts + saleCosts),
+        upfrontInvestmentReturn: purchaseOutlay - renterUpfrontBalance,
+        investedMonthlySavings: ownerInvestments - renterMonthlyBalance,
+      };
       projections.push({
         years, homeValue, mortgageBalance, saleCosts, netSaleProceeds,
-        ownerInvestments, renterInvestments, ownerNet, renterNet, difference: ownerNet - renterNet,
+        ownerInvestments, renterUpfrontBalance, renterMonthlyBalance, renterInvestments,
+        ownerNet, renterNet, difference: ownerNet - renterNet, drivers,
       });
     }
   }
@@ -119,7 +130,7 @@ export function calculate(overrides = {}) {
   const firstYear = { rent: firstYearRent, own: firstYearOwn, difference: firstYearOwn - firstYearRent };
   const result = { loan, loanToValue, payment, purchaseOutlay, cashToClose, month: firstMonth, firstYear, projections };
   const numbers = [loan, loanToValue, payment, purchaseOutlay, cashToClose, ...Object.values(firstMonth), ...Object.values(firstYear)];
-  for (const projection of projections) numbers.push(...Object.values(projection));
+  for (const { drivers, ...projection } of projections) numbers.push(...Object.values(projection), ...Object.values(drivers));
   if (!numbers.every(Number.isFinite)) throw new RangeError('Enter amounts within the calculator’s numerical range.');
   return result;
 }

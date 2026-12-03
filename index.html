@@ -6,8 +6,8 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="Compare the monthly costs and 5- and 10-year financial outcomes of renting and buying a home.">
   <title>Rent vs. Buy Calculator</title>
-  <link rel="stylesheet" href="./styles.css?v=3">
-  <script type="module" src="./app.mjs?v=3"></script>
+  <link rel="stylesheet" href="./styles.css?v=4">
+  <script type="module" src="./app.mjs?v=4"></script>
 </head>
 <body>
   <main>
@@ -180,27 +180,65 @@
         <section id="projection-results" class="panel" aria-labelledby="projection-heading">
           <div class="section-head">
             <h2 id="projection-heading">Where you'd stand after 5 or 10 years</h2>
-            <p>Estimated net position after selling the home at each horizon. The renter invests the equivalent of the buyer's down payment and transaction costs. Each month, whichever option costs less invests the difference.</p>
+            <p>Both charts share a dollar scale. The buying balance assumes you sell at the end of each period.</p>
           </div>
-          <div class="twocol horizon-grid">
-            <section class="tile horizon" aria-labelledby="year-5-heading">
-              <h3 id="year-5-heading">After 5 years</h3>
-              <dl class="breakdown">
-                <div><dt>Rent</dt><dd id="year-5-rent">—</dd></div>
-                <div><dt>Buy</dt><dd id="year-5-buy">—</dd></div>
-              </dl>
-              <p id="year-5-gap" class="outcome">—</p>
+          <div class="horizon-grid">
+            <section id="year-5-card" class="tile horizon" aria-labelledby="year-5-heading">
+              <div class="horizon-header">
+                <h3 id="year-5-heading">After 5 years</h3>
+                <p id="year-5-gap" class="outcome">—</p>
+              </div>
+              <div class="position-chart">
+                <div class="position-row" data-position="rent">
+                  <div class="row">
+                    <p class="position-label">Renting <span>Investments</span></p>
+                    <strong class="position-value" id="year-5-rent">—</strong>
+                  </div>
+                  <div class="position-track" aria-hidden="true"><span class="position-fill" id="year-5-rent-bar"></span></div>
+                </div>
+                <div class="position-row" data-position="buy">
+                  <div class="row">
+                    <p class="position-label">Buying <span>Net sale proceeds + investments</span></p>
+                    <strong class="position-value" id="year-5-buy">—</strong>
+                  </div>
+                  <div class="position-track" aria-hidden="true"><span class="position-fill" id="year-5-buy-bar"></span></div>
+                </div>
+              </div>
+              <div class="driver-breakdown">
+                <h4>What drives the difference</h4>
+                <div class="driver-key" aria-hidden="true"><span>Favors renting</span><span>Favors buying</span></div>
+                <dl id="year-5-drivers" class="drivers"></dl>
+              </div>
             </section>
-            <section class="tile horizon" aria-labelledby="year-10-heading">
-              <h3 id="year-10-heading">After 10 years</h3>
-              <dl class="breakdown">
-                <div><dt>Rent</dt><dd id="year-10-rent">—</dd></div>
-                <div><dt>Buy</dt><dd id="year-10-buy">—</dd></div>
-              </dl>
-              <p id="year-10-gap" class="outcome">—</p>
+            <section id="year-10-card" class="tile horizon" aria-labelledby="year-10-heading">
+              <div class="horizon-header">
+                <h3 id="year-10-heading">After 10 years</h3>
+                <p id="year-10-gap" class="outcome">—</p>
+              </div>
+              <div class="position-chart">
+                <div class="position-row" data-position="rent">
+                  <div class="row">
+                    <p class="position-label">Renting <span>Investments</span></p>
+                    <strong class="position-value" id="year-10-rent">—</strong>
+                  </div>
+                  <div class="position-track" aria-hidden="true"><span class="position-fill" id="year-10-rent-bar"></span></div>
+                </div>
+                <div class="position-row" data-position="buy">
+                  <div class="row">
+                    <p class="position-label">Buying <span>Net sale proceeds + investments</span></p>
+                    <strong class="position-value" id="year-10-buy">—</strong>
+                  </div>
+                  <div class="position-track" aria-hidden="true"><span class="position-fill" id="year-10-buy-bar"></span></div>
+                </div>
+              </div>
+              <div class="driver-breakdown">
+                <h4>What drives the difference</h4>
+                <div class="driver-key" aria-hidden="true"><span>Favors renting</span><span>Favors buying</span></div>
+                <dl id="year-10-drivers" class="drivers"></dl>
+              </div>
             </section>
           </div>
-          <p class="hint after-tiles">Values are in future dollars. The sale estimate subtracts selling costs and any remaining mortgage balance. Income tax effects are excluded.</p>
+          <p class="hint after-tiles">The renter invests the cash that would go toward a down payment and buying costs. Each month, whichever option costs less invests the difference. Net sale proceeds subtract selling costs and the remaining mortgage. Results are in future dollars and exclude income tax effects.</p>
           <a id="edit-projections" class="settings-link" href="#projection-settings">Change projection assumptions</a>
         </section>
 
@@ -223,7 +261,7 @@
       <h2>Using these estimates</h2>
       <p>California generally reassesses a home after a sale. Use the assessed tax and regular charges expected for the next full year in the monthly comparison. Estimate any supplemental bill separately to plan for when it will be due. <a href="https://www.sccassessor.org/apps/supplementaltaxestimator.aspx">Santa Clara County supplemental tax estimator</a></p>
       <p>Use property-specific HOA dues, insurance, and maintenance estimates. Get financing costs and estimated cash at closing from your lender. The projections omit tax deductions, capital gains tax, supplemental bills, and other one-time costs unless reflected in your inputs. <a href="https://www.consumerfinance.gov/owning-a-home/loan-estimate/">CFPB Loan Estimate guide</a></p>
-      <p>Displayed figures are rounded to the nearest dollar. Inputs stay in your browser.</p>
+      <p>Amounts are shown in whole dollars. Inputs stay in your browser.</p>
     </footer>
   </main>
 </body>

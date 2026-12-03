@@ -1,4 +1,4 @@
-import { calculate, defaults } from './finance.mjs?v=2';
+import { calculate, defaults } from './finance.mjs?v=4';
 import { currencyOffset, currencyText, groupCurrency } from './currency.mjs';
 
 const form = document.querySelector('#assumptions');
@@ -158,6 +158,87 @@ function showCostGap(period, amount, moreLabel, evenLabel) {
   show(period === 'month' ? 'month-difference' : 'annual-difference', money(Math.abs(amount)));
 }
 
+const driverLabels = {
+  homePriceChange: 'Home price change',
+  principalRepaid: 'Mortgage principal repaid',
+  transactionCosts: 'Buying and selling costs',
+  upfrontInvestmentReturn: 'Return on upfront cash invested',
+  investedMonthlySavings: 'Invested monthly savings',
+};
+
+function roundedDrivers({ renterNet, ownerNet, drivers }) {
+  const entries = Object.entries(drivers).sort(([, a], [, b]) => Math.abs(b) - Math.abs(a));
+  let balance = renterNet;
+  let shownBalance = wholeDollars(balance);
+  // Round successive balances so the driver amounts add up to the displayed gap.
+  return entries.map(([key, amount], index) => {
+    balance = index === entries.length - 1 ? ownerNet : balance + amount;
+    const nextBalance = wholeDollars(balance);
+    const difference = nextBalance - shownBalance;
+    shownBalance = nextBalance;
+    return [key, difference];
+  });
+}
+
+function renderDrivers(years, drivers, maxDriver) {
+  const rows = drivers.map(([key, amount]) => {
+    const side = amount < 0 ? 'favors-rent' : amount > 0 ? 'favors-buy' : '';
+    const row = document.createElement('div');
+    row.className = side ? `driver-row ${side}` : 'driver-row';
+    row.dataset.driver = key;
+
+    const term = document.createElement('dt');
+    term.textContent = driverLabels[key];
+    const description = document.createElement('dd');
+    const value = document.createElement('span');
+    value.className = 'driver-value';
+    value.textContent = signedMoney(amount);
+    const direction = document.createElement('span');
+    direction.className = 'driver-direction';
+    direction.textContent = amount < 0 ? 'Favors renting' : amount > 0 ? 'Favors buying' : 'No difference';
+    description.append(value, ' ', direction);
+
+    const track = document.createElement('dd');
+    track.className = 'driver-track';
+    track.setAttribute('aria-hidden', 'true');
+    const fill = document.createElement('span');
+    fill.className = side ? `driver-fill ${side}` : 'driver-fill';
+    fill.style.width = `${Math.abs(amount) / maxDriver * 50}%`;
+    track.append(fill);
+    row.append(term, description, track);
+    return row;
+  });
+  document.getElementById(`year-${years}-drivers`).replaceChildren(...rows);
+}
+
+function renderProjections(projections) {
+  const totals = projections.flatMap(({ renterNet, ownerNet }) => [renterNet, ownerNet]);
+  const maxMagnitude = Math.max(1, ...totals.map(Math.abs));
+  const min = Math.min(0, ...totals) / maxMagnitude;
+  const max = Math.max(0, ...totals) / maxMagnitude;
+  const position = value => (value / maxMagnitude - min) / (max - min || 1) * 100;
+  const zero = position(0);
+  const driverSets = projections.map(roundedDrivers);
+  const maxDriver = Math.max(1, ...driverSets.flatMap(set => set.map(([, amount]) => Math.abs(amount))));
+
+  for (const [index, { years, renterNet, ownerNet }] of projections.entries()) {
+    document.getElementById(`year-${years}-card`).style.setProperty('--zero-position', `${zero}%`);
+    for (const [side, balance] of [['rent', renterNet], ['buy', ownerNet]]) {
+      show(`year-${years}-${side}`, money(balance));
+      const bar = document.getElementById(`year-${years}-${side}-bar`);
+      const extent = position(balance);
+      bar.style.left = `${Math.min(zero, extent)}%`;
+      bar.style.width = `${Math.abs(zero - extent)}%`;
+    }
+    const gap = wholeDollars(ownerNet) - wholeDollars(renterNet);
+    const ahead = gap > 0 ? 'Buying' : 'Renting';
+    const outcome = document.getElementById(`year-${years}-gap`);
+    outcome.dataset.ahead = gap === 0 ? 'even' : gap > 0 ? 'buy' : 'rent';
+    outcome.textContent = gap === 0 ? 'About even' : `${ahead} ahead by ${money(Math.abs(gap))}`;
+    renderDrivers(years, driverSets[index], maxDriver);
+  }
+}
+
 function render() {
   const assumptions = readAssumptions();
   if (!assumptions) return;
@@ -195,13 +276,7 @@ function render() {
   show('cash-adjustment', signedMoney(assumptions.cashToCloseOffset));
   document.querySelector('#cash-adjustment-row').hidden = assumptions.cashToCloseOffset === 0;
 
-  for (const { years, renterNet, ownerNet } of projections) {
-    show(`year-${years}-rent`, money(renterNet));
-    show(`year-${years}-buy`, money(ownerNet));
-    const gap = wholeDollars(ownerNet) - wholeDollars(renterNet);
-    const ahead = gap > 0 ? 'Buying' : 'Renting';
-    show(`year-${years}-gap`, gap === 0 ? 'About even' : `${ahead} ahead by ${money(Math.abs(gap))}`);
-  }
+  renderProjections(projections);
 }
 
 function syncSlider({ control, input, minimum, maximum }) {
