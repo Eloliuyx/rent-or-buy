@@ -1,5 +1,6 @@
 import { calculate, calculateDownPayment, defaults, projectionYears } from './finance.mjs?v=5';
 import { currencyOffset, currencyText, groupCurrency } from './currency.mjs';
+import { watchForUpdates } from './updates.mjs';
 
 const form = document.querySelector('#assumptions');
 const parentalSupport = document.querySelector('#parental-support');
@@ -8,10 +9,13 @@ const budgetForm = document.querySelector('#budget-form');
 const budgetInput = document.querySelector('#monthly-budget');
 const budgetError = document.querySelector('#budget-error');
 const horizonButtons = [...document.querySelectorAll('button[data-horizon]')];
+const projectionSettings = document.querySelector('#projection-settings');
 const error = document.querySelector('#form-error');
 const errorAnchor = error.previousElementSibling;
 const resultsStatus = document.querySelector('#results-status');
 const inputs = new Map([...form.querySelectorAll('input[name]')].map(input => [input.name, input]));
+const draftControls = [...inputs.values(), budgetInput, ...supportSliders];
+const refreshDraftKey = 'rent-or-buy-refresh-draft';
 const sliders = [...form.querySelectorAll('input[data-slider-for]')].map(control => ({
   control,
   input: inputs.get(control.dataset.sliderFor),
@@ -44,6 +48,7 @@ function renderParentalSupport() {
     const label = `${value}%`;
     show(`${slider.id}-value`, label);
     slider.setAttribute('aria-valuetext', label);
+    slider.style.setProperty('--support-progress', label);
     combined += value;
   }
   show('combined-support', `${combined}%`);
@@ -415,14 +420,51 @@ function setInputValue(input, value) {
   input.value = input.hasAttribute('data-currency') ? groupCurrency(String(value)) : value;
 }
 
-function reset() {
+function reset(draft) {
   for (const [name, input] of inputs) setInputValue(input, defaults[name] ?? '');
   setInputValue(budgetInput, defaults.rent);
   for (const slider of supportSliders) slider.value = slider.defaultValue;
+  if (draft?.fields) {
+    for (const control of draftControls) {
+      const value = draft.fields[control.id];
+      if (typeof value === 'string') control.value = value;
+    }
+    projectionSettings.open = draft.settingsOpen === true;
+  }
   renderParentalSupport();
   sliders.forEach(syncSlider);
-  selectHorizon(projectionYears[0]);
+  selectHorizon(projectionYears.includes(draft?.horizon) ? draft.horizon : projectionYears[0]);
   render();
+}
+
+function takeRefreshDraft() {
+  try {
+    const draft = sessionStorage.getItem(refreshDraftKey);
+    sessionStorage.removeItem(refreshDraftKey);
+    return JSON.parse(draft);
+  } catch {
+    return null;
+  }
+}
+
+function refreshCalculator(version) {
+  const selected = horizonButtons.find(button => button.getAttribute('aria-pressed') === 'true');
+  const draft = {
+    fields: Object.fromEntries(draftControls.map(control => [control.id, control.value])),
+    horizon: Number(selected?.dataset.horizon),
+    settingsOpen: projectionSettings.open,
+  };
+
+  try {
+    sessionStorage.setItem(refreshDraftKey, JSON.stringify(draft));
+  } catch {
+    show('version-message', 'This browser could not keep your entries automatically. Copy them before refreshing.');
+    return;
+  }
+
+  const nextPage = new URL(window.location.href);
+  nextPage.searchParams.set('version', String(version));
+  window.location.replace(nextPage);
 }
 
 function formatCurrencyInput(input) {
@@ -510,8 +552,17 @@ form.addEventListener('reset', event => {
 });
 
 document.querySelector('#edit-projections').addEventListener('click', () => {
-  document.querySelector('#projection-settings').open = true;
+  projectionSettings.open = true;
 });
 
 initializeHorizons();
-reset();
+reset(takeRefreshDraft());
+
+watchForUpdates({
+  version: Number(new URL(import.meta.url).searchParams.get('v')),
+  onUpdate(version) {
+    document.getElementById('version-notice').hidden = false;
+    show('version-message', 'A new version of the calculator is available.');
+    document.getElementById('refresh-calculator').addEventListener('click', () => refreshCalculator(version));
+  },
+});
