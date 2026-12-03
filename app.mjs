@@ -37,8 +37,26 @@ const wholeDollars = value => Math.sign(value) * Math.round(Math.abs(value));
 const money = value => dollars.format(wholeDollars(value) || 0);
 const signedMoney = value => signedDollars.format(value);
 
+const supportColors = [
+  [88, 107, 63],
+  [30, 118, 109],
+  [57, 99, 162],
+  [111, 73, 160],
+  [168, 44, 97],
+];
+
 function show(id, value) {
   document.getElementById(id).textContent = value;
+}
+
+function supportColor(value) {
+  const position = (supportColors.length - 1) * value / 100;
+  const lower = Math.floor(position);
+  const start = supportColors[lower];
+  const end = supportColors[Math.ceil(position)];
+  const channels = start.map((channel, index) =>
+    Math.round(channel + (end[index] - channel) * (position - lower)));
+  return `rgb(${channels.join(' ')})`;
 }
 
 function renderParentalSupport() {
@@ -49,6 +67,7 @@ function renderParentalSupport() {
     show(`${slider.id}-value`, label);
     slider.setAttribute('aria-valuetext', label);
     slider.style.setProperty('--support-progress', label);
+    slider.style.setProperty('--support-color', supportColor(value));
     combined += value;
   }
   show('combined-support', `${combined}%`);

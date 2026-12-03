@@ -318,17 +318,25 @@ summary {
 }
 
 #parental-support .slider {
+  --support-fill: var(--support-color, var(--support-pink));
   --support-track: linear-gradient(
     to right,
-    var(--support-pink) 0 var(--support-progress, 85%),
+    var(--support-fill) 0 var(--support-progress, 85%),
     var(--support-pale) var(--support-progress, 85%) 100%
   );
   display: block;
   height: 1.75rem;
   margin-block: 0.45rem 0;
   appearance: none;
-  accent-color: var(--support-pink);
+  accent-color: var(--support-fill);
   background: transparent;
+}
+
+@supports (color: color-mix(in srgb, white, black)) {
+  #parental-support .slider {
+    --support-pale: color-mix(in srgb, var(--support-fill) 22%, white);
+    --support-edge: color-mix(in srgb, var(--support-fill) 78%, white);
+  }
 }
 
 #parental-support .slider::-webkit-slider-runnable-track {
@@ -352,8 +360,8 @@ summary {
   appearance: none;
   border: 2px solid var(--surface);
   border-radius: 50%;
-  background: var(--support-pink);
-  box-shadow: 0 0 0 1px var(--support-pink);
+  background: var(--support-fill);
+  box-shadow: 0 0 0 1px var(--support-fill);
 }
 
 #parental-support .slider::-moz-range-thumb {
@@ -361,8 +369,8 @@ summary {
   height: 0.75rem;
   border: 2px solid var(--surface);
   border-radius: 50%;
-  background: var(--support-pink);
-  box-shadow: 0 0 0 1px var(--support-pink);
+  background: var(--support-fill);
+  box-shadow: 0 0 0 1px var(--support-fill);
 }
 
 .support-scale {
@@ -373,8 +381,12 @@ summary {
   font-size: 0.75rem;
 }
 
-.support-scale span:last-child {
+.support-scale > span:last-child {
   text-align: end;
+}
+
+.support-heart {
+  color: #b42339;
 }
 
 .support-summary {

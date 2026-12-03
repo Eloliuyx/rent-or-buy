@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="Compare monthly rent and ownership costs, estimate a down payment, and project rent versus buy outcomes over 5 to 30 years.">
   <title>Rent vs. Buy Calculator</title>
-  <link rel="stylesheet" href="./styles.css?v=7">
+  <link rel="stylesheet" href="./styles.css?v=8">
   <!-- Keep the app version in sync with version.json for update checking. -->
-  <script type="module" src="./app.mjs?v=7"></script>
+  <script type="module" src="./app.mjs?v=8"></script>
 </head>
 <body>
   <main>
@@ -81,7 +81,10 @@
               <output id="beitman-support-value" for="beitman-support" aria-live="off">85%</output>
             </div>
             <input id="beitman-support" class="slider" type="range" min="0" max="100" step="1" value="85" aria-describedby="parental-support-scale" aria-valuetext="85%">
-            <div id="parental-support-scale" class="support-scale"><span>No encouragement</span><span>Unwavering support</span></div>
+            <div id="parental-support-scale" class="support-scale">
+              <span>No encouragement</span>
+              <span>Unwavering support&nbsp;<span class="support-heart" aria-hidden="true">♥&#xfe0e;</span></span>
+            </div>
           </div>
           <div class="support-field">
             <div class="row">
@@ -91,7 +94,10 @@
               <output id="liu-support-value" for="liu-support" aria-live="off">85%</output>
             </div>
             <input id="liu-support" class="slider" type="range" min="0" max="100" step="1" value="85" aria-describedby="parental-support-scale" aria-valuetext="85%">
-            <div class="support-scale" aria-hidden="true"><span>No encouragement</span><span>Unwavering support</span></div>
+            <div class="support-scale" aria-hidden="true">
+              <span>No encouragement</span>
+              <span>Unwavering support&nbsp;<span class="support-heart" aria-hidden="true">♥&#xfe0e;</span></span>
+            </div>
           </div>
           <dl class="breakdown support-summary">
             <div><dt>Combined spiritual support</dt><dd id="combined-support">170%</dd></div>
