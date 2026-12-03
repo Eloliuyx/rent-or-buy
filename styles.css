@@ -6,7 +6,7 @@
   --ink: #172437;
   --muted: #4c5c6f;
   --line: #dce3ea;
-  --input-line: #a5b3c2;
+  --input-line: #75879a;
   --own: #365c78;
   --rent: #8796a9;
   --accent: #215877;
@@ -140,7 +140,6 @@ fieldset {
   border: 0;
 }
 
-fieldset + fieldset,
 fieldset + details {
   padding-top: 1rem;
   border-top: 1px solid var(--line);
@@ -151,10 +150,10 @@ legend, summary {
   font-weight: 700;
 }
 
-fieldset + fieldset legend {
-  float: left;
-  width: 100%;
-  margin-bottom: 0.15rem;
+fieldset + fieldset > legend {
+  inline-size: 100%;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
 }
 
 summary {
@@ -172,6 +171,7 @@ summary {
 .field label {
   font-size: 0.875rem;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .optional {
@@ -222,6 +222,14 @@ summary {
   appearance: none;
 }
 
+.number:has(input:disabled) {
+  border-color: var(--line);
+}
+
+.number input:disabled {
+  color: var(--muted);
+}
+
 .slider {
   width: 100%;
   grid-column: 1 / -1;
@@ -245,7 +253,7 @@ summary {
   margin-top: 1.25rem;
 }
 
-.form-error {
+.form-error, .results-status {
   margin: 0.5rem 0 0;
   padding: 0.55rem 0.7rem;
   border: 1px solid #e3aba4;
@@ -253,6 +261,15 @@ summary {
   background: #fff7f6;
   color: #842b22;
   font-size: 0.875rem;
+}
+
+.field > .form-error {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
+.results-status {
+  margin: 0;
 }
 
 .results-jump {
@@ -418,6 +435,12 @@ summary {
   }
 
   .horizon-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 22.5rem) {
+  .field {
     grid-template-columns: minmax(0, 1fr);
   }
 }

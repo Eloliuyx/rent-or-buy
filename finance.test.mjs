@@ -22,6 +22,7 @@ test('legacy monthly totals match an independently discounted mortgage payment',
   near(result.month.own, payment + 2_600);
   near(result.month.principal, payment - 1_000_000 * monthlyRate);
   near(result.month.nonPrincipal, 1_000_000 * monthlyRate + 2_600);
+  near(result.firstYear.difference, 12 * result.month.difference);
   assert.deepEqual(result.projections.map(projection => projection.years), [5, 10]);
   for (const { years, mortgageBalance } of result.projections) {
     const discountedRemainingPayments = Array.from({ length: 360 - years * 12 }, (_, i) =>
@@ -83,6 +84,20 @@ test('PMI drops out after the number of months entered', () => {
   for (const [i, projection] of withPmi.projections.entries()) {
     near(projection.renterNet - without.projections[i].renterNet, 250 * Math.min(projection.years * 12, 65));
   }
+});
+
+test('first-year recurring totals include only the actual months of PMI', () => {
+  const result = calculate({ ...flat, price: 360_000, down: 0, rent: 500, pmi: 250, pmiMonths: 3 });
+  assert.equal(result.month.own, 1_250);
+  assert.deepEqual(result.firstYear, { rent: 6_000, own: 12_750, difference: 6_750 });
+});
+
+test('positive mortgage insurance requires an explicit duration only when there is a loan', () => {
+  assert.equal(defaults.pmiMonths, null);
+  assert.throws(() => calculate({ pmi: 250 }), /1 to 360/);
+  assert.throws(() => calculate({ pmi: 250, pmiMonths: 0 }), /1 to 360/);
+  assert.equal(calculate({ pmi: 250, pmiMonths: 1 }).month.pmi, 250);
+  assert.equal(calculate({ down: defaults.price, pmi: 250 }).month.pmi, 0);
 });
 
 test('compound investment returns and sale estimates use the selected horizon', () => {

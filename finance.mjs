@@ -12,7 +12,7 @@ export const defaults = Object.freeze({
   maintenance: 325,
   rent: 4_800,
   pmi: 0,
-  pmiMonths: 60,
+  pmiMonths: null,
   closingCosts: 22_500,
   cashToCloseOffset: 0,
   rentGrowth: 3,
@@ -41,7 +41,13 @@ export function calculate(overrides = {}) {
   if (invalidRate) throw new RangeError('Enter a growth rate above −100% for ' + invalidRate + '.');
   if (input.down > input.price) throw new RangeError('Down payment must be at most the home price.');
   if (input.saleCostRate > 100) throw new RangeError('Selling cost must be at most 100%.');
-  if (!Number.isInteger(input.pmiMonths) || input.pmiMonths < 0 || input.pmiMonths > mortgageMonths) {
+  const loan = input.price - input.down;
+  const hasMortgageInsurance = loan > 0 && input.pmi > 0;
+  const validPmiMonths = Number.isInteger(input.pmiMonths) && input.pmiMonths >= 0 && input.pmiMonths <= mortgageMonths;
+  if (hasMortgageInsurance && (!validPmiMonths || input.pmiMonths === 0)) {
+    throw new RangeError('Enter the number of months of mortgage insurance from 1 to 360.');
+  }
+  if (!hasMortgageInsurance && input.pmiMonths !== null && !validPmiMonths) {
     throw new RangeError('Enter a whole number from 0 to 360 for months of mortgage insurance.');
   }
   if (!Number.isFinite(input.cashToCloseOffset)) throw new RangeError('Enter a number for the cash adjustment.');
@@ -49,7 +55,6 @@ export function calculate(overrides = {}) {
     throw new RangeError('Enter a nonnegative annual tax amount or leave it blank.');
   }
 
-  const loan = input.price - input.down;
   const loanToValue = input.price === 0 ? 0 : 100 * (loan / input.price);
   const monthlyRate = input.rate / 1200;
   const payment = monthlyRate === 0
@@ -63,6 +68,8 @@ export function calculate(overrides = {}) {
   const monthlyInvestmentFactor = Math.exp(Math.log1p(input.investmentReturn / 100) / 12);
   const projections = [];
   let firstMonth;
+  let firstYearRent = 0;
+  let firstYearOwn = 0;
   let mortgageBalance = loan;
   let ownerInvestments = 0;
   let renterInvestments = purchaseOutlay;
@@ -76,7 +83,7 @@ export function calculate(overrides = {}) {
     const tax = (assessedTax * (1 + input.assessedValueGrowth / 100) ** year + assessments) / 12;
 
     for (let month = 0; month < 12; month += 1) {
-      const pmi = loan > 0 && year * 12 + month < input.pmiMonths ? input.pmi : 0;
+      const pmi = hasMortgageInsurance && year * 12 + month < input.pmiMonths ? input.pmi : 0;
       const interest = mortgageBalance * monthlyRate;
       const principal = Math.min(mortgageBalance, Math.max(0, payment - interest));
       mortgageBalance -= principal;
@@ -85,6 +92,10 @@ export function calculate(overrides = {}) {
       const own = principal + nonPrincipal;
       const difference = own - rent;
       firstMonth ??= { rent, own, difference, principal, interest, tax, hoa, insurance, maintenance, pmi, nonPrincipal };
+      if (year === 0) {
+        firstYearRent += rent;
+        firstYearOwn += own;
+      }
 
       // Each household has the same housing budget. Its cheaper option can invest the monthly savings.
       ownerInvestments = ownerInvestments * monthlyInvestmentFactor + Math.max(0, -difference);
@@ -105,8 +116,9 @@ export function calculate(overrides = {}) {
     }
   }
 
-  const result = { loan, loanToValue, payment, purchaseOutlay, cashToClose, month: firstMonth, projections };
-  const numbers = [loan, loanToValue, payment, purchaseOutlay, cashToClose, ...Object.values(firstMonth)];
+  const firstYear = { rent: firstYearRent, own: firstYearOwn, difference: firstYearOwn - firstYearRent };
+  const result = { loan, loanToValue, payment, purchaseOutlay, cashToClose, month: firstMonth, firstYear, projections };
+  const numbers = [loan, loanToValue, payment, purchaseOutlay, cashToClose, ...Object.values(firstMonth), ...Object.values(firstYear)];
   for (const projection of projections) numbers.push(...Object.values(projection));
   if (!numbers.every(Number.isFinite)) throw new RangeError('Enter amounts within the calculator’s numerical range.');
   return result;
