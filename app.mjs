@@ -1,4 +1,4 @@
-import { calculate, calculateDownPayment, defaults, projectionYears } from './finance.mjs?v=5';
+import { calculate, calculateDownPayment, defaults, projectionYears } from './finance.mjs?v=9';
 import { currencyOffset, currencyText, groupCurrency } from './currency.mjs';
 import { watchForUpdates } from './updates.mjs';
 
@@ -13,7 +13,19 @@ const projectionSettings = document.querySelector('#projection-settings');
 const error = document.querySelector('#form-error');
 const errorAnchor = error.previousElementSibling;
 const resultsStatus = document.querySelector('#results-status');
+const householdForm = document.querySelector('#household-form');
+const householdError = document.querySelector('#household-error');
+const householdInputs = [...householdForm.querySelectorAll('input[data-currency]')];
+const taxSettings = document.querySelector('#tax-settings');
+const taxError = document.querySelector('#tax-error');
+const taxInputs = [...taxSettings.querySelectorAll('input[data-currency]')];
+const optionalInputs = [...householdInputs, ...taxInputs];
+const useHouseholdBudget = document.querySelector('#use-household-budget');
+const fundingNote = document.querySelector('#projection-funding-note');
 const inputs = new Map([...form.querySelectorAll('input[name]')].map(input => [input.name, input]));
+let currentHousehold = null;
+let currentTaxEstimate = { firstYearTaxSavings: 0, laterYearTaxSavings: 0 };
+let budgetFromHousehold = false;
 const draftControls = [...inputs.values(), budgetInput, ...supportSliders];
 const refreshDraftKey = 'rent-or-buy-refresh-draft';
 const sliders = [...form.querySelectorAll('input[data-slider-for]')].map(control => ({
@@ -74,7 +86,7 @@ function renderParentalSupport() {
 }
 
 function showError(message = '', input) {
-  const previous = form.querySelector('[aria-invalid]');
+  const previous = form.querySelector('[aria-errormessage="form-error"]');
   if (previous !== input) {
     previous?.removeAttribute('aria-invalid');
     previous?.removeAttribute('aria-errormessage');
@@ -163,6 +175,53 @@ function showBudgetError(message = '', invalidInput = false) {
     budgetInput.removeAttribute('aria-invalid');
     budgetInput.removeAttribute('aria-errormessage');
   }
+}
+
+function showOptionalError(error, message = '', input) {
+  const previous = document.querySelector(`[aria-errormessage="${error.id}"]`);
+  if (previous !== input) {
+    previous?.removeAttribute('aria-invalid');
+    previous?.removeAttribute('aria-errormessage');
+    input?.setAttribute('aria-invalid', 'true');
+    input?.setAttribute('aria-errormessage', error.id);
+  }
+  if (error.textContent !== message) error.textContent = message;
+  error.hidden = !message;
+}
+
+function readOptionalAmounts(fields, error) {
+  const amounts = [];
+  for (const input of fields) {
+    const value = input.value.trim() === '' ? null : inputValue(input);
+    if (value !== null && !validValue(input, value)) {
+      showOptionalError(error, inputError(input, value), input);
+      return null;
+    }
+    amounts.push(value);
+  }
+  showOptionalError(error);
+  return amounts;
+}
+
+function readHousehold() {
+  const values = readOptionalAmounts(householdInputs, householdError);
+  if (values === null) return null;
+  const [monthlyIncome, monthlyExpenditure, availableCash, reserveTarget] = values;
+  return monthlyIncome === null ? null : {
+    monthlyIncome,
+    monthlyExpenditure: monthlyExpenditure ?? 0,
+    availableCash,
+    reserveTarget: reserveTarget ?? 0,
+  };
+}
+
+function readTaxEstimate() {
+  const amounts = readOptionalAmounts(taxInputs, taxError);
+  if (amounts !== null) {
+    const [firstYearTaxSavings, laterYearTaxSavings] = amounts;
+    currentTaxEstimate = { firstYearTaxSavings: firstYearTaxSavings ?? 0, laterYearTaxSavings: laterYearTaxSavings ?? 0 };
+  }
+  return currentTaxEstimate;
 }
 
 function readBudgetCosts() {
@@ -281,6 +340,7 @@ const driverLabels = {
   transactionCosts: 'Buying and selling costs',
   upfrontInvestmentReturn: 'Return on upfront cash invested',
   investedMonthlySavings: 'Invested monthly savings',
+  estimatedTaxSavings: 'Estimated tax impact with investment growth',
 };
 
 function roundedDrivers({ renterNet, ownerNet, drivers }) {
@@ -358,12 +418,83 @@ function renderProjections(projections) {
   }
 }
 
+function fundingTiming(month, side) {
+  return month === 0 ? (side === 'buy' ? 'at closing' : 'at the start') : `in month ${month}`;
+}
+
+function renderFundingNote(years) {
+  const issues = [
+    ['rent', 'Renting', currentHousehold?.rentShortfallMonth],
+    ['buy', 'Buying', currentHousehold?.buyShortfallMonth],
+  ].filter(([, , month]) => month != null && month <= years * 12);
+  fundingNote.hidden = issues.length === 0;
+  fundingNote.textContent = issues.length === 0 ? '' : [
+    ...issues.map(([side, label, month]) => `${label} has a cash shortfall ${fundingTiming(month, side)}.`),
+    'The investment comparison assumes both options stay funded.',
+  ].join(' ');
+}
+
+function renderHousehold(household) {
+  currentHousehold = household;
+  const selected = horizonButtons.find(button => button.getAttribute('aria-pressed') === 'true');
+  renderFundingNote(Number(selected?.dataset.horizon));
+  document.querySelector('#household-output').hidden = household === null;
+  if (household === null) return;
+
+  function showBudgetAmount(id, amount) {
+    const element = document.getElementById(id);
+    element.textContent = money(amount);
+    element.dataset.negative = String(wholeDollars(amount) < 0);
+  }
+
+  showBudgetAmount('household-available', household.availableForHousing);
+  showBudgetAmount('household-rent-remaining', household.rentMonthlyRemaining);
+  showBudgetAmount('household-buy-remaining', household.buyMonthlyRemaining);
+  useHouseholdBudget.disabled = household.availableForHousing < 0;
+
+  const hasCash = household.rentStartingCash !== null;
+  document.querySelector('#household-liquidity').hidden = !hasCash;
+  if (!hasCash) return;
+
+  for (const [side, start, belowReserve, shortfall] of [
+    ['rent', household.rentStartingCash, household.rentBelowReserveMonth, household.rentShortfallMonth],
+    ['buy', household.buyStartingCash, household.buyBelowReserveMonth, household.buyShortfallMonth],
+  ]) {
+    showBudgetAmount(`household-${side}-cash`, start);
+    const messages = [];
+    if (belowReserve !== null && belowReserve !== shortfall) {
+      messages.push(`Below reserve target ${fundingTiming(belowReserve, side)}.`);
+    }
+    if (shortfall !== null) messages.push(`Cash shortfall ${fundingTiming(shortfall, side)}.`);
+    if (messages.length === 0) messages.push('No cash shortfall or reserve breach over 30 years.');
+    show(`household-${side}-runway`, messages.join(' '));
+  }
+}
+
+function renderTaxEstimate(firstYear, { firstYearTaxSavings, laterYearTaxSavings }) {
+  const active = firstYearTaxSavings !== 0 || laterYearTaxSavings !== 0;
+  document.querySelector('#tax-summary').hidden = !active;
+  show('edit-tax', active ? 'Edit income tax estimate' : 'Add an income tax estimate');
+  if (active) {
+    show('tax-year-one', signedMoney(firstYear.taxSavings));
+    show('tax-monthly-equivalent', signedMoney(firstYear.taxSavings / 12));
+    show('tax-after-tax-gap', signedMoney(firstYear.afterTaxDifference));
+  }
+  const assumption = 'These projections compare housing scenarios. The renter invests the cash that would go toward a down payment and buying costs. Each month, whichever option costs less invests the difference. Net sale proceeds subtract selling costs and the remaining mortgage. Results are in future dollars.';
+  const taxNote = active
+    ? 'The lower-tax option also invests the entered tax difference at year end. Other tax effects are outside the projection.'
+    : 'Results exclude income tax effects.';
+  const taxStatus = taxError.hidden ? '' : ' Showing the last valid tax estimate.';
+  show('projection-note', `${assumption} ${taxNote}${taxStatus}`);
+}
+
 function selectHorizon(years) {
   for (const button of horizonButtons) {
     const selected = Number(button.dataset.horizon) === years;
     button.setAttribute('aria-pressed', String(selected));
     document.getElementById(`year-${button.dataset.horizon}-card`).hidden = !selected;
   }
+  renderFundingNote(years);
 }
 
 function initializeHorizons() {
@@ -390,9 +521,11 @@ function render() {
   const assumptions = readAssumptions(allCash);
   if (!assumptions) return;
 
+  const household = readHousehold();
+  const taxEstimate = readTaxEstimate();
   let result;
   try {
-    result = calculate(assumptions);
+    result = calculate({ ...assumptions, ...taxEstimate, household });
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     showError(error.message);
@@ -424,6 +557,8 @@ function render() {
   document.querySelector('#cash-adjustment-row').hidden = assumptions.cashToCloseOffset === 0;
 
   show('assumed-return', `${assumptions.investmentReturn.toLocaleString('en-US', { maximumFractionDigits: 4 })}%`);
+  renderHousehold(result.household);
+  renderTaxEstimate(firstYear, taxEstimate);
   renderProjections(projections);
 }
 
@@ -441,6 +576,8 @@ function setInputValue(input, value) {
 
 function reset(draft) {
   for (const [name, input] of inputs) setInputValue(input, defaults[name] ?? '');
+  for (const input of optionalInputs) input.value = '';
+  budgetFromHousehold = false;
   setInputValue(budgetInput, defaults.rent);
   for (const slider of supportSliders) slider.value = slider.defaultValue;
   if (draft?.fields) {
@@ -469,7 +606,9 @@ function takeRefreshDraft() {
 function refreshCalculator(version) {
   const selected = horizonButtons.find(button => button.getAttribute('aria-pressed') === 'true');
   const draft = {
-    fields: Object.fromEntries(draftControls.map(control => [control.id, control.value])),
+    fields: Object.fromEntries(draftControls
+      .filter(control => control !== budgetInput || !budgetFromHousehold)
+      .map(control => [control.id, control.value])),
     horizon: Number(selected?.dataset.horizon),
     settingsOpen: projectionSettings.open,
   };
@@ -542,6 +681,8 @@ function pasteCurrency(event) {
   if (amount === null) {
     const message = 'Paste a dollar amount such as $1,500.00.';
     if (input === budgetInput) showBudgetError(message, true);
+    else if (householdInputs.includes(input)) showOptionalError(householdError, message, input);
+    else if (taxInputs.includes(input)) showOptionalError(taxError, message, input);
     else showError(message, input);
     return;
   }
@@ -550,7 +691,7 @@ function pasteCurrency(event) {
   updateFromInput(input);
 }
 
-for (const inputForm of [form, budgetForm]) {
+for (const inputForm of [form, budgetForm, householdForm]) {
   inputForm.addEventListener('input', event => {
     if (!event.isComposing) updateFromInput(event.target);
   });
@@ -570,6 +711,19 @@ form.addEventListener('reset', event => {
   reset();
 });
 
+useHouseholdBudget.addEventListener('click', () => {
+  const available = currentHousehold?.availableForHousing;
+  if (available == null || available < 0) return;
+  budgetFromHousehold = true;
+  setInputValue(budgetInput, Number(available.toFixed(2)));
+  renderBudget();
+  budgetInput.focus();
+});
+
+document.querySelector('#edit-tax').addEventListener('click', () => {
+  taxSettings.open = true;
+});
+
 document.querySelector('#edit-projections').addEventListener('click', () => {
   projectionSettings.open = true;
 });
@@ -581,7 +735,7 @@ watchForUpdates({
   version: Number(new URL(import.meta.url).searchParams.get('v')),
   onUpdate(version) {
     document.getElementById('version-notice').hidden = false;
-    show('version-message', 'A new version of the calculator is available.');
+    show('version-message', 'A new version of the calculator is available. Private household and tax entries clear on refresh.');
     document.getElementById('refresh-calculator').addEventListener('click', () => refreshCalculator(version));
   },
 });

@@ -23,6 +23,8 @@ test('legacy monthly totals match an independently discounted mortgage payment',
   near(result.month.principal, payment - 1_000_000 * monthlyRate);
   near(result.month.nonPrincipal, 1_000_000 * monthlyRate + 2_600);
   near(result.firstYear.difference, 12 * result.month.difference);
+  near(result.firstYear.afterTaxDifference, result.firstYear.difference);
+  assert.equal(result.household, null);
   assert.deepEqual(projectionYears, [5, 10, 20, 30]);
   assert.deepEqual(result.projections.map(projection => projection.years), projectionYears);
   near(result.projections[0].difference, -237_945.85878926236);
@@ -32,6 +34,7 @@ test('legacy monthly totals match an independently discounted mortgage payment',
       payment * (1 + monthlyRate) ** -(i + 1));
     near(mortgageBalance, discountedRemainingPayments.reduce((sum, term) => sum + term, 0));
   }
+  for (const { drivers } of result.projections) assert.ok(!Object.hasOwn(drivers, 'estimatedTaxSavings'));
   assert.equal(result.projections.at(-1).mortgageBalance, 0);
   assert.equal(result.projections.at(-1).drivers.principalRepaid, result.loan);
 });
@@ -97,7 +100,7 @@ test('PMI drops out after the number of months entered', () => {
 test('first-year recurring totals include only the actual months of PMI', () => {
   const result = calculate({ ...flat, price: 360_000, down: 0, rent: 500, pmi: 250, pmiMonths: 3 });
   assert.equal(result.month.own, 1_250);
-  assert.deepEqual(result.firstYear, { rent: 6_000, own: 12_750, difference: 6_750 });
+  assert.deepEqual(result.firstYear, { rent: 6_000, own: 12_750, difference: 6_750, taxSavings: 0, afterTaxDifference: 6_750 });
 });
 
 test('positive mortgage insurance requires an explicit duration only when there is a loan', () => {
@@ -159,6 +162,85 @@ test('the final mortgage installment and insurance month are included in the 30-
   assert.equal(full.projections.at(-1).renterNet - oneLess.projections.at(-1).renterNet, 100);
 });
 
+test('signed annual tax advantages are invested separately at the end of each year', () => {
+  const original = calculate();
+  const afterTax = calculate({ firstYearTaxSavings: 12_000, laterYearTaxSavings: -1_000 });
+  assert.deepEqual(afterTax.month, original.month);
+  assert.equal(afterTax.firstYear.taxSavings, 12_000);
+  near(afterTax.firstYear.afterTaxDifference, original.firstYear.difference - 12_000);
+  for (const [i, projection] of afterTax.projections.entries()) {
+    const { years, ownerTaxBalance, renterTaxBalance, drivers } = projection;
+    const earlier = original.projections[i];
+    const yearsWithRenterSavings = years - 1;
+    near(ownerTaxBalance, 12_000 * 1.04 ** (years - 1));
+    near(renterTaxBalance, 1_000 * (1.04 ** yearsWithRenterSavings - 1) / 0.04);
+    near(drivers.estimatedTaxSavings, ownerTaxBalance - renterTaxBalance);
+    near(drivers.investedMonthlySavings, earlier.drivers.investedMonthlySavings);
+    near(projection.ownerInvestments, earlier.ownerInvestments + ownerTaxBalance);
+    near(projection.renterInvestments, earlier.renterInvestments + renterTaxBalance);
+    near(projection.difference, earlier.difference + drivers.estimatedTaxSavings);
+    near(Object.values(drivers).reduce((sum, value) => sum + value, 0), projection.difference);
+  }
+});
+
+test('household cash tracks recurring shortfalls and cash to close independently of wealth', () => {
+  const input = { ...flat, price: 1_200, down: 1_200, closingCosts: 100, cashToCloseOffset: -50, hoa: 300, rent: 100 };
+  const household = { monthlyIncome: 600, monthlyExpenditure: 400, availableCash: 1_500, reserveTarget: 300 };
+  const result = calculate({ ...input, household });
+  assert.deepEqual(result.household, {
+    availableForHousing: 200, rentMonthlyRemaining: 100, buyMonthlyRemaining: -100,
+    rentStartingCash: 1_500, buyStartingCash: 250, rentBelowReserveMonth: null, buyBelowReserveMonth: 0,
+    rentShortfallMonth: null, buyShortfallMonth: 3,
+  });
+  assert.deepEqual(result.projections, calculate(input).projections);
+  const immediate = calculate({ ...input, household: { ...household, availableCash: 1_000 } }).household;
+  assert.equal(immediate.buyShortfallMonth, 0);
+  const noSavingsEstimate = calculate({ ...input, household: { ...household, availableCash: null } }).household;
+  assert.deepEqual(noSavingsEstimate, {
+    availableForHousing: 200, rentMonthlyRemaining: 100, buyMonthlyRemaining: -100,
+    rentStartingCash: null, buyStartingCash: null, rentBelowReserveMonth: null, buyBelowReserveMonth: null,
+    rentShortfallMonth: null, buyShortfallMonth: null,
+  });
+});
+
+test('household reserves apply tax adjustments only to year-end buyer cash before checking the month', () => {
+  const input = { ...flat, price: 100, down: 100, hoa: 100, rent: 100 };
+  const household = { monthlyIncome: 200, monthlyExpenditure: 110, availableCash: 220, reserveTarget: 10 };
+  const noTaxDifference = calculate({ ...input, household }).household;
+  assert.equal(noTaxDifference.buyBelowReserveMonth, 12);
+  assert.equal(noTaxDifference.buyShortfallMonth, 13);
+  const buyerRefund = calculate({ ...input, household, firstYearTaxSavings: 100 }).household;
+  assert.equal(buyerRefund.buyBelowReserveMonth, 22);
+  assert.equal(buyerRefund.buyShortfallMonth, 23);
+  assert.equal(buyerRefund.rentBelowReserveMonth, noTaxDifference.rentBelowReserveMonth);
+  assert.equal(buyerRefund.rentShortfallMonth, noTaxDifference.rentShortfallMonth);
+
+  const steadyHousing = { ...household, monthlyExpenditure: 100, reserveTarget: 20 };
+  const buyerOwesTaxes = calculate({ ...input, household: steadyHousing, firstYearTaxSavings: -130 }).household;
+  assert.equal(buyerOwesTaxes.buyBelowReserveMonth, 12);
+  assert.equal(buyerOwesTaxes.buyShortfallMonth, 12);
+  const buyerOwesLater = calculate({ ...input, household: steadyHousing, laterYearTaxSavings: -130 }).household;
+  assert.equal(buyerOwesLater.buyBelowReserveMonth, 24);
+  assert.equal(buyerOwesLater.buyShortfallMonth, 24);
+});
+
+test('exactly break-even rent does not draw down cash or breach a reserve', () => {
+  const household = { monthlyIncome: 12_000.05, monthlyExpenditure: 7_200.01, availableCash: 0, reserveTarget: 0 };
+  const { household: forecast } = calculate({ ...flat, rent: 4_800.04, household });
+  near(forecast.rentMonthlyRemaining, 0);
+  assert.equal(forecast.rentBelowReserveMonth, null);
+  assert.equal(forecast.rentShortfallMonth, null);
+});
+
+test('household cash coverage remains valid through month 360', () => {
+  const input = { ...flat, price: 500, down: 500, hoa: 1, rent: 1 };
+  const household = { monthlyIncome: 0, monthlyExpenditure: 0, availableCash: 859, reserveTarget: 0 };
+  const { household: forecast } = calculate({ ...input, household });
+  assert.equal(forecast.buyBelowReserveMonth, 360);
+  assert.equal(forecast.buyShortfallMonth, 360);
+  assert.equal(forecast.rentShortfallMonth, null);
+});
+
 test('down payment planner finds the least whole-dollar amount for each $4,800 budget', () => {
   const result = calculateDownPayment({ price: 1_800_000, rate: 7.21, budget: 4_800, hoa: 200 });
   assert.equal(result.fixedCosts, 2_500);
@@ -214,5 +296,9 @@ test('validates invalid loan, growth and required/optional numeric inputs', () =
   assert.throws(() => calculate({ pmiMonths: 360.5 }), /mortgage insurance/);
   assert.throws(() => calculate({ annualTaxOverride: -1 }), /annual tax/);
   assert.throws(() => calculate({ rent: Number.NaN }), /rent/);
+  assert.throws(() => calculate({ firstYearTaxSavings: Number.NaN }), /tax difference/);
+  const household = { monthlyIncome: 1_000, monthlyExpenditure: 100, availableCash: null, reserveTarget: 0 };
+  assert.throws(() => calculate({ household: { ...household, monthlyIncome: -1 } }), /monthlyIncome/);
+  assert.throws(() => calculate({ household: { ...household, availableCash: Infinity } }), /availableCash/);
   assert.throws(() => calculate({ ...flat, price: 1.1e308, down: 0, closingCosts: 1e308, saleCostRate: 100, investmentReturn: -90 }), /numerical range/);
 });

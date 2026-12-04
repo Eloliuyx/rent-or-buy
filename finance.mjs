@@ -23,6 +23,9 @@ export const defaults = Object.freeze({
   ownerCostGrowth: 3,
   assessedValueGrowth: 2,
   saleCostRate: 6,
+  firstYearTaxSavings: 0,
+  laterYearTaxSavings: 0,
+  household: null,
 });
 
 const nonnegative = [
@@ -60,6 +63,36 @@ function paymentFactor(monthlyRate) {
     : monthlyRate / annuityDiscount(Math.log1p(monthlyRate), mortgageMonths);
 }
 
+function updateCashForecast(forecast, monthlyChange, reserveTarget, month) {
+  if (forecast.balance === null) return;
+  forecast.balance += monthlyChange;
+  if (!Number.isFinite(forecast.balance)) throw new RangeError('Enter household amounts within the calculator’s numerical range.');
+  // Ignore sub-cent rounding noise at the boundary.
+  const balanceInCents = Math.round(forecast.balance * 100);
+  if (balanceInCents < Math.round(reserveTarget * 100)) forecast.belowReserveMonth ??= month;
+  if (balanceInCents < 0) forecast.shortfallMonth ??= month;
+}
+
+function cashForecast(startingCash, reserveTarget) {
+  const forecast = { startingCash, balance: startingCash, belowReserveMonth: null, shortfallMonth: null };
+  updateCashForecast(forecast, 0, reserveTarget, 0);
+  return forecast;
+}
+
+function householdForecast(household, cashToClose) {
+  if (household === null) return null;
+  if (typeof household !== 'object') throw new RangeError('Enter a household budget or leave it blank.');
+  validateAmounts(household, ['monthlyIncome', 'monthlyExpenditure', 'reserveTarget']);
+  const { monthlyIncome, monthlyExpenditure, availableCash, reserveTarget } = household;
+  if (availableCash !== null) validateAmounts(household, ['availableCash']);
+  return {
+    availableForHousing: monthlyIncome - monthlyExpenditure,
+    reserveTarget,
+    rent: cashForecast(availableCash, reserveTarget),
+    buy: cashForecast(availableCash === null ? null : availableCash - cashToClose, reserveTarget),
+  };
+}
+
 export function calculate(overrides = {}) {
   const input = { ...defaults, ...overrides };
 
@@ -78,6 +111,9 @@ export function calculate(overrides = {}) {
     throw new RangeError('Enter a whole number from 0 to 360 for months of mortgage insurance.');
   }
   if (!Number.isFinite(input.cashToCloseOffset)) throw new RangeError('Enter a number for the cash adjustment.');
+  if (!Number.isFinite(input.firstYearTaxSavings) || !Number.isFinite(input.laterYearTaxSavings)) {
+    throw new RangeError('Enter a number for each estimated tax difference.');
+  }
 
   const loanToValue = input.price === 0 ? 0 : 100 * (loan / input.price);
   const monthlyRate = input.rate / 1200;
@@ -89,17 +125,22 @@ export function calculate(overrides = {}) {
   const payment = loan * paymentFactor(monthlyRate);
   const purchaseOutlay = input.down + input.closingCosts;
   const cashToClose = purchaseOutlay + input.cashToCloseOffset;
+  const forecast = householdForecast(input.household, cashToClose);
 
   const { assessedTax, assessments } = propertyTaxParts(input);
+  const annualInvestmentFactor = 1 + input.investmentReturn / 100;
   const monthlyInvestmentFactor = Math.exp(Math.log1p(input.investmentReturn / 100) / 12);
+  const hasTaxDifference = input.firstYearTaxSavings !== 0 || input.laterYearTaxSavings !== 0;
   const projections = [];
   let firstMonth;
   let firstYearRent = 0;
   let firstYearOwn = 0;
   let mortgageBalance = loan;
-  let ownerInvestments = 0;
+  let ownerMonthlyBalance = 0;
   let renterUpfrontBalance = purchaseOutlay;
   let renterMonthlyBalance = 0;
+  let ownerTaxBalance = 0;
+  let renterTaxBalance = 0;
 
   for (let year = 0; year < projectionYears.at(-1); year += 1) {
     const ownerCostFactor = (1 + input.ownerCostGrowth / 100) ** year;
@@ -108,6 +149,7 @@ export function calculate(overrides = {}) {
     const maintenance = input.maintenance * ownerCostFactor;
     const rent = input.rent * (1 + input.rentGrowth / 100) ** year;
     const tax = (assessedTax * (1 + input.assessedValueGrowth / 100) ** year + assessments) / 12;
+    const taxSavings = year === 0 ? input.firstYearTaxSavings : input.laterYearTaxSavings;
 
     for (let month = 0; month < 12; month += 1) {
       const elapsedMonths = year * 12 + month;
@@ -127,37 +169,67 @@ export function calculate(overrides = {}) {
       }
 
       // Each household has the same housing budget. Its cheaper option can invest the monthly savings.
-      ownerInvestments = ownerInvestments * monthlyInvestmentFactor + Math.max(0, -difference);
+      ownerMonthlyBalance = ownerMonthlyBalance * monthlyInvestmentFactor + Math.max(0, -difference);
       renterUpfrontBalance *= monthlyInvestmentFactor;
       renterMonthlyBalance = renterMonthlyBalance * monthlyInvestmentFactor + Math.max(0, difference);
+
+      if (forecast) {
+        const monthNumber = elapsedMonths + 1;
+        const yearEndTaxAdjustment = month === 11 ? taxSavings : 0;
+        updateCashForecast(forecast.rent, forecast.availableForHousing - rent, forecast.reserveTarget, monthNumber);
+        updateCashForecast(forecast.buy, forecast.availableForHousing - own + yearEndTaxAdjustment, forecast.reserveTarget, monthNumber);
+      }
     }
+
+    // Tax differences arrive at year-end, after the previous year's savings have grown.
+    ownerTaxBalance = ownerTaxBalance * annualInvestmentFactor + Math.max(0, taxSavings);
+    renterTaxBalance = renterTaxBalance * annualInvestmentFactor + Math.max(0, -taxSavings);
 
     const years = year + 1;
     if (projectionYears.includes(years)) {
       const homeValue = input.price * (1 + input.appreciation / 100) ** years;
       const saleCosts = homeValue * (input.saleCostRate / 100);
       const netSaleProceeds = homeValue - saleCosts - mortgageBalance;
+      const ownerInvestments = ownerMonthlyBalance + ownerTaxBalance;
       const ownerNet = netSaleProceeds + ownerInvestments;
-      const renterInvestments = renterUpfrontBalance + renterMonthlyBalance;
+      const renterInvestments = renterUpfrontBalance + renterMonthlyBalance + renterTaxBalance;
       const renterNet = renterInvestments;
       const drivers = {
         homePriceChange: homeValue - input.price,
         principalRepaid: loan - mortgageBalance,
         transactionCosts: 0 - (input.closingCosts + saleCosts),
         upfrontInvestmentReturn: purchaseOutlay - renterUpfrontBalance,
-        investedMonthlySavings: ownerInvestments - renterMonthlyBalance,
+        investedMonthlySavings: ownerMonthlyBalance - renterMonthlyBalance,
       };
+      if (hasTaxDifference) drivers.estimatedTaxSavings = ownerTaxBalance - renterTaxBalance;
       projections.push({
         years, homeValue, mortgageBalance, saleCosts, netSaleProceeds,
         ownerInvestments, renterUpfrontBalance, renterMonthlyBalance, renterInvestments,
         ownerNet, renterNet, difference: ownerNet - renterNet, drivers,
+        ...(hasTaxDifference ? { ownerTaxBalance, renterTaxBalance } : {}),
       });
     }
   }
 
-  const firstYear = { rent: firstYearRent, own: firstYearOwn, difference: firstYearOwn - firstYearRent };
-  const result = { loan, loanToValue, payment, purchaseOutlay, cashToClose, month: firstMonth, firstYear, projections };
+  const firstYearDifference = firstYearOwn - firstYearRent;
+  const firstYear = {
+    rent: firstYearRent, own: firstYearOwn, difference: firstYearDifference,
+    taxSavings: input.firstYearTaxSavings, afterTaxDifference: firstYearDifference - input.firstYearTaxSavings,
+  };
+  const household = forecast ? {
+    availableForHousing: forecast.availableForHousing,
+    rentMonthlyRemaining: forecast.availableForHousing - firstMonth.rent,
+    buyMonthlyRemaining: forecast.availableForHousing - firstMonth.own,
+    rentStartingCash: forecast.rent.startingCash,
+    buyStartingCash: forecast.buy.startingCash,
+    rentBelowReserveMonth: forecast.rent.belowReserveMonth,
+    buyBelowReserveMonth: forecast.buy.belowReserveMonth,
+    rentShortfallMonth: forecast.rent.shortfallMonth,
+    buyShortfallMonth: forecast.buy.shortfallMonth,
+  } : null;
+  const result = { loan, loanToValue, payment, purchaseOutlay, cashToClose, month: firstMonth, firstYear, household, projections };
   const numbers = [loan, loanToValue, payment, purchaseOutlay, cashToClose, ...Object.values(firstMonth), ...Object.values(firstYear)];
+  if (household) numbers.push(...Object.values(household).filter(value => value !== null));
   for (const { drivers, ...projection } of projections) numbers.push(...Object.values(projection), ...Object.values(drivers));
   if (!numbers.every(Number.isFinite)) throw new RangeError('Enter amounts within the calculator’s numerical range.');
   return result;

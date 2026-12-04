@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="Compare monthly rent and ownership costs, estimate a down payment, and project rent versus buy outcomes over 5 to 30 years.">
   <title>Rent vs. Buy Calculator</title>
-  <link rel="stylesheet" href="./styles.css?v=8">
+  <link rel="stylesheet" href="./styles.css?v=9">
   <!-- Keep the app version in sync with version.json for update checking. -->
-  <script type="module" src="./app.mjs?v=8"></script>
+  <script type="module" src="./app.mjs?v=9"></script>
 </head>
 <body>
   <main>
@@ -32,6 +32,7 @@
           <p>Illustrative San José example. All amounts are in USD.</p>
           <nav class="results-jump" aria-label="Jump to results">
             <a href="#monthly-results">Monthly costs</a>
+            <a href="#household-results">Household budget</a>
             <a href="#budget-results">Down payment</a>
             <a href="#projection-results">5- to 30-year results</a>
           </nav>
@@ -147,6 +148,22 @@
           </div>
         </fieldset>
 
+        <details id="tax-settings" class="tax-settings">
+          <summary>Estimated income tax savings</summary>
+          <p class="hint" id="tax-savings-hint">Compare your total federal and state income tax under each option. Enter renting minus buying, using a negative amount if buying raises your taxes. Blank fields use $0.</p>
+          <div class="field">
+            <label for="first-year-tax-savings">First-year income tax savings</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="first-year-tax-savings" type="text" autocomplete="off" data-currency aria-describedby="tax-savings-hint"></div>
+          </div>
+          <div class="field">
+            <label for="later-year-tax-savings">Later-year income tax savings</label>
+            <div class="number"><span aria-hidden="true">$</span><input id="later-year-tax-savings" type="text" autocomplete="off" data-currency aria-describedby="tax-savings-hint later-year-tax-hint"></div>
+            <p class="hint" id="later-year-tax-hint">Applies annually starting in year 2.</p>
+          </div>
+          <p id="tax-error" class="form-error" role="status" hidden></p>
+          <p class="hint tax-sources"><a href="https://www.irs.gov/publications/p936">IRS mortgage interest guide</a> · <a href="https://www.ftb.ca.gov/file/personal/deductions/">California deductions</a></p>
+        </details>
+
         <details id="projection-settings" class="projection-settings">
           <summary>5- to 30-year assumptions</summary>
           <div class="field">
@@ -199,6 +216,82 @@
           <div class="twocol section-divider">
             <div><p class="metric-label" id="month-direction">First month difference</p><div class="metric" id="month-difference">—</div></div>
             <div><p class="metric-label" id="year-direction">First year difference</p><div class="metric" id="annual-difference">—</div></div>
+          </div>
+          <div id="tax-summary" class="tax-summary section-divider" hidden>
+            <h3>Estimated income tax effect</h3>
+            <dl class="breakdown">
+              <div><dt>Year 1 income tax savings from buying</dt><dd id="tax-year-one">—</dd></div>
+              <div><dt>Monthly equivalent of year 1 tax savings</dt><dd id="tax-monthly-equivalent">—</dd></div>
+              <div><dt>Year 1 after-tax difference, buying minus renting</dt><dd id="tax-after-tax-gap">—</dd></div>
+            </dl>
+            <p class="hint">The monthly equivalent is an average. The cash forecast applies the tax adjustment at year end.</p>
+          </div>
+          <p class="hint"><a id="edit-tax" href="#tax-settings">Add an income tax estimate</a></p>
+        </section>
+
+        <section id="household-results" class="panel" aria-labelledby="household-heading">
+          <div class="section-head">
+            <h2 id="household-heading">Household budget</h2>
+            <p>See what's left after housing and everyday spending.</p>
+          </div>
+          <details id="household-settings" class="household-settings">
+            <summary>Enter household amounts</summary>
+            <p class="hint">These optional amounts stay in this tab and clear on refresh.</p>
+            <form id="household-form" autocomplete="off" novalidate>
+              <div class="field">
+                <label for="household-income">Monthly take-home income</label>
+                <div class="number"><span aria-hidden="true">$</span><input id="household-income" type="text" inputmode="decimal" data-currency data-min="0" aria-describedby="household-income-hint"></div>
+                <p class="hint" id="household-income-hint">Use steady take-home income before any tax change from buying.</p>
+              </div>
+              <div class="field">
+                <label for="household-expenditure">Monthly expenditure</label>
+                <div class="number"><span aria-hidden="true">$</span><input id="household-expenditure" type="text" inputmode="decimal" data-currency data-min="0" aria-describedby="household-expenditure-hint"></div>
+                <p class="hint" id="household-expenditure-hint">Exclude rent and ownership costs. Blank uses $0.</p>
+              </div>
+              <div class="field">
+                <label for="household-cash">Current liquid cash</label>
+                <div class="number"><span aria-hidden="true">$</span><input id="household-cash" type="text" inputmode="decimal" data-currency data-min="0" aria-describedby="household-cash-hint"></div>
+                <p class="hint" id="household-cash-hint">Use accessible cash before closing. Leave blank to skip the cash forecast.</p>
+              </div>
+              <div class="field">
+                <label for="household-reserve">Minimum cash reserve</label>
+                <div class="number"><span aria-hidden="true">$</span><input id="household-reserve" type="text" inputmode="decimal" data-currency data-min="0" aria-describedby="household-reserve-hint"></div>
+                <p class="hint" id="household-reserve-hint">Set how much cash you want to keep available. Blank uses $0.</p>
+              </div>
+              <p id="household-error" class="form-error" role="status" hidden></p>
+            </form>
+          </details>
+          <div id="household-output" class="household-output section-divider" hidden>
+            <div class="household-available">
+              <div>
+                <p class="metric-label">Available for housing each month</p>
+                <div class="metric" id="household-available">—</div>
+              </div>
+              <button id="use-household-budget" type="button">Use as target monthly budget</button>
+            </div>
+            <h3>Money left in the first month</h3>
+            <dl class="twocol household-comparison">
+              <div class="tile rent-tile"><dt>Renting</dt><dd class="metric" id="household-rent-remaining">—</dd></div>
+              <div class="tile own-tile"><dt>Buying</dt><dd class="metric" id="household-buy-remaining">—</dd></div>
+            </dl>
+            <div id="household-liquidity" class="section-divider" hidden>
+              <h3>Cash and reserves</h3>
+              <div class="twocol household-comparison">
+                <div class="tile rent-tile">
+                  <h4>Renting</h4>
+                  <p class="metric-label">Starting cash</p>
+                  <div class="metric" id="household-rent-cash">—</div>
+                  <p class="hint" id="household-rent-runway"></p>
+                </div>
+                <div class="tile own-tile">
+                  <h4>Buying</h4>
+                  <p class="metric-label">Cash after closing</p>
+                  <div class="metric" id="household-buy-cash">—</div>
+                  <p class="hint" id="household-buy-runway"></p>
+                </div>
+              </div>
+              <p class="hint">The forecast holds income and non-housing spending steady, keeps cash uninvested, and applies any estimated income tax adjustment at year end.</p>
+            </div>
           </div>
         </section>
 
@@ -262,6 +355,7 @@
             <button type="button" data-horizon="30" aria-pressed="false" aria-controls="horizon-grid">30 years <span id="year-30-summary">—</span></button>
           </div>
           <div id="horizon-grid" class="horizon-grid"></div>
+          <p id="projection-funding-note" class="projection-funding-note" role="status" hidden></p>
           <template id="horizon-template">
             <section class="tile horizon" data-part="card">
               <div class="horizon-header">
@@ -291,7 +385,7 @@
               </div>
             </section>
           </template>
-          <p class="hint after-tiles">The renter invests the cash that would go toward a down payment and buying costs. Each month, whichever option costs less invests the difference. Net sale proceeds subtract selling costs and the remaining mortgage. Results are in future dollars and exclude income tax effects.</p>
+          <p id="projection-note" class="hint after-tiles">These projections compare housing scenarios. The renter invests the cash that would go toward a down payment and buying costs. Each month, whichever option costs less invests the difference. Net sale proceeds subtract selling costs and the remaining mortgage. Results are in future dollars.</p>
         </section>
 
         <section class="panel" aria-labelledby="closing-heading">
@@ -312,7 +406,7 @@
     <footer class="panel notes">
       <h2>Using these estimates</h2>
       <p>California generally reassesses a home after a sale. Use the assessed tax and regular charges expected for the next full year in the monthly comparison. Estimate any supplemental bill separately to plan for when it will be due. <a href="https://www.sccassessor.org/apps/supplementaltaxestimator.aspx">Santa Clara County supplemental tax estimator</a></p>
-      <p>Use property-specific HOA dues, insurance, and maintenance estimates. Get financing costs and estimated cash at closing from your lender. The projections omit tax deductions, capital gains tax, supplemental bills, and other one-time costs unless reflected in your inputs. <a href="https://www.consumerfinance.gov/owning-a-home/loan-estimate/">CFPB Loan Estimate guide</a></p>
+      <p>Use property-specific HOA dues, insurance, and maintenance estimates. Get financing costs and estimated cash at closing from your lender. Projections use any income tax savings you enter. They exclude capital gains tax and supplemental tax bills. <a href="https://www.consumerfinance.gov/owning-a-home/loan-estimate/">CFPB Loan Estimate guide</a></p>
       <p>Amounts are shown in whole dollars. Inputs stay in your browser.</p>
     </footer>
   </main>

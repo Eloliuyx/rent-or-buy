@@ -162,7 +162,8 @@ fieldset {
   border: 0;
 }
 
-fieldset + details {
+fieldset + details,
+.assumptions > details + details {
   padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
@@ -401,7 +402,7 @@ summary {
   color: var(--muted);
 }
 
-.projection-settings {
+.projection-settings, .tax-settings {
   margin-top: 1.25rem;
   scroll-margin-top: 1rem;
 }
@@ -622,6 +623,51 @@ summary {
   margin-inline-start: 0.25rem;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+}
+
+.tax-summary h3 {
+  margin-block-end: 0.55rem;
+}
+
+.tax-sources {
+  margin-block-start: 0.65rem;
+}
+
+.household-settings summary {
+  color: var(--accent);
+  font-size: 0.875rem;
+}
+
+.household-available {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.85rem;
+  margin-block-end: 0.9rem;
+}
+
+.household-comparison {
+  margin-block-start: 0.45rem;
+}
+
+.household-comparison dt, .household-comparison h4 {
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.household-comparison .metric {
+  margin-block-start: 0.15rem;
+}
+
+.projection-funding-note {
+  margin-block-start: 0.7rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #dfbb74;
+  border-radius: 0.5rem;
+  background: #fff8e7;
+  color: #714a13;
+  font-size: 0.875rem;
 }
 
 .projection-context {
@@ -925,7 +971,7 @@ summary {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .budget-options {
+  .budget-options, .household-comparison {
     grid-template-columns: minmax(0, 1fr);
   }
 }
