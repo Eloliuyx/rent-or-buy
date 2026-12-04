@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, calculateDownPayment, defaults, projectionYears } from './finance.mjs';
+import { estimateHousingTax } from './tax.mjs?v=10';
 
 const flat = {
   rate: 0, taxRate: 0, hoa: 0, insurance: 0, maintenance: 0, pmi: 0,
@@ -24,6 +25,7 @@ test('legacy monthly totals match an independently discounted mortgage payment',
   near(result.month.nonPrincipal, 1_000_000 * monthlyRate + 2_600);
   near(result.firstYear.difference, 12 * result.month.difference);
   near(result.firstYear.afterTaxDifference, result.firstYear.difference);
+  assert.ok(!Object.hasOwn(result.firstYear, 'taxEstimate'));
   assert.equal(result.household, null);
   assert.deepEqual(projectionYears, [5, 10, 20, 30]);
   assert.deepEqual(result.projections.map(projection => projection.years), projectionYears);
@@ -183,6 +185,100 @@ test('signed annual tax advantages are invested separately at the end of each ye
   }
 });
 
+test('automatic tax uses the annual mortgage schedule and excludes separate fixed assessments', () => {
+  const taxProfile = { annualIncome: 300_000, filingStatus: 'joint', secondEarnerIncome: 120_000 };
+  const input = { annualAssessments: 2_400, taxProfile };
+  const automatic = calculate({ ...input, firstYearTaxSavings: 1, laterYearTaxSavings: 1 });
+  const beforeTax = calculate({ annualAssessments: input.annualAssessments });
+  const rate = defaults.rate / 1200;
+  const loan = defaults.price - defaults.down;
+  const factor = Array.from({ length: 360 }, (_, index) => (1 + rate) ** -(index + 1)).reduce((sum, value) => sum + value, 0);
+  const payment = loan / factor;
+  let balance = loan;
+  const annualEstimates = [];
+
+  for (let year = 0; year < 30; year += 1) {
+    let mortgageInterest = 0;
+    let averageMortgageBalance = 0;
+    for (let month = 0; month < 12; month += 1) {
+      const interest = balance * rate;
+      mortgageInterest += interest;
+      averageMortgageBalance += balance / 12;
+      balance -= payment - interest;
+    }
+    const propertyTax = defaults.price * (defaults.taxRate / 100) * (1 + defaults.assessedValueGrowth / 100) ** year;
+    annualEstimates.push(estimateHousingTax({ ...taxProfile, yearOffset: year, mortgageInterest, averageMortgageBalance, propertyTax }));
+  }
+
+  for (const [key, value] of Object.entries(annualEstimates[0])) near(automatic.firstYear.taxEstimate[key], value);
+  assert.ok(automatic.firstYear.taxSavings > 1);
+  near(automatic.firstYear.taxSavings, annualEstimates[0].taxSavings);
+  near(automatic.firstYear.afterTaxDifference, beforeTax.firstYear.difference - annualEstimates[0].taxSavings);
+  near(automatic.month.tax, defaults.price * defaults.taxRate / 1200 + 200);
+  near(calculate({ taxProfile }).firstYear.taxSavings, automatic.firstYear.taxSavings);
+
+  for (const [i, projection] of automatic.projections.entries()) {
+    const { years, drivers } = projection;
+    const taxFutureValue = annualEstimates.slice(0, years).reduce((total, { taxSavings }, year) =>
+      total + taxSavings * (1 + defaults.investmentReturn / 100) ** (years - year - 1), 0);
+    near(drivers.estimatedTaxSavings, taxFutureValue);
+    near(projection.difference, beforeTax.projections[i].difference + taxFutureValue);
+    near(Object.values(drivers).reduce((sum, amount) => sum + amount, 0), projection.difference);
+  }
+});
+
+test('automatic take-home supplies the household income only when the override is blank', () => {
+  const taxProfile = { annualIncome: 240_000, filingStatus: 'single', secondEarnerIncome: null };
+  const household = { monthlyIncome: null, monthlyExpenditure: 6_000, availableCash: null, reserveTarget: 0 };
+  const estimate = calculate({ taxProfile, household });
+  const { monthlyTakeHome } = estimate.firstYear.taxEstimate;
+  near(estimate.household.availableForHousing, monthlyTakeHome - 6_000);
+  near(estimate.household.buyMonthlyRemaining, monthlyTakeHome - 6_000 - estimate.month.own);
+  const withOverride = calculate({ taxProfile, household: { ...household, monthlyIncome: 15_000 } });
+  assert.equal(withOverride.household.availableForHousing, 9_000);
+  assert.deepEqual(withOverride.projections, estimate.projections);
+});
+
+test('automatic tax arrives in year-end buyer cash before the reserve is checked', () => {
+  const input = { ownerCostGrowth: 0, rentGrowth: 0, assessedValueGrowth: 0 };
+  const beforeTax = calculate(input);
+  const household = {
+    monthlyIncome: beforeTax.month.own - 100, monthlyExpenditure: 0,
+    availableCash: beforeTax.cashToClose + 1_200, reserveTarget: 100,
+  };
+  assert.equal(calculate({ ...input, household }).household.buyBelowReserveMonth, 12);
+  const taxProfile = { annualIncome: 300_000, filingStatus: 'joint' };
+  const automatic = calculate({ ...input, household, taxProfile });
+  assert.ok(automatic.firstYear.taxSavings > 100);
+  const { buyBelowReserveMonth } = automatic.household;
+  assert.ok(buyBelowReserveMonth === null || buyBelowReserveMonth > 12);
+});
+
+test('later renter tax changes affect both cash forecasts without affecting their first-year budget or relative wealth', () => {
+  const taxProfile = { annualIncome: 240_000, filingStatus: 'single' };
+  const firstYear = estimateHousingTax(taxProfile);
+  for (let yearOffset = 1; yearOffset < 4; yearOffset += 1) {
+    assert.equal(estimateHousingTax({ ...taxProfile, yearOffset }).monthlyTakeHome, firstYear.monthlyTakeHome);
+  }
+  const fifthYear = estimateHousingTax({ ...taxProfile, yearOffset: 4 });
+  const availableCash = Math.floor(6 * (firstYear.monthlyTakeHome - fifthYear.monthlyTakeHome));
+  assert.ok(availableCash > 1);
+  const household = { monthlyIncome: 100, monthlyExpenditure: 0, availableCash, reserveTarget: 0 };
+  const input = { ...flat, price: 1, down: 1, hoa: 100, rent: 100, household };
+  const withoutTax = calculate(input);
+  const withTax = calculate({ ...input, taxProfile });
+
+  assert.equal(withTax.household.availableForHousing, 100);
+  assert.equal(withTax.household.rentMonthlyRemaining, 0);
+  assert.equal(withTax.household.buyMonthlyRemaining, 0);
+  for (const path of ['rent', 'buy']) {
+    assert.equal(withoutTax.household[`${path}ShortfallMonth`], null);
+    assert.equal(withTax.household[`${path}BelowReserveMonth`], 60);
+    assert.equal(withTax.household[`${path}ShortfallMonth`], 60);
+  }
+  assert.deepEqual(withTax.projections.map(p => p.difference), withoutTax.projections.map(p => p.difference));
+});
+
 test('household cash tracks recurring shortfalls and cash to close independently of wealth', () => {
   const input = { ...flat, price: 1_200, down: 1_200, closingCosts: 100, cashToCloseOffset: -50, hoa: 300, rent: 100 };
   const household = { monthlyIncome: 600, monthlyExpenditure: 400, availableCash: 1_500, reserveTarget: 300 };
@@ -297,6 +393,7 @@ test('validates invalid loan, growth and required/optional numeric inputs', () =
   assert.throws(() => calculate({ annualTaxOverride: -1 }), /annual tax/);
   assert.throws(() => calculate({ rent: Number.NaN }), /rent/);
   assert.throws(() => calculate({ firstYearTaxSavings: Number.NaN }), /tax difference/);
+  assert.throws(() => calculate({ taxProfile: { annualIncome: 150_000, filingStatus: 'unsupported' } }), RangeError);
   const household = { monthlyIncome: 1_000, monthlyExpenditure: 100, availableCash: null, reserveTarget: 0 };
   assert.throws(() => calculate({ household: { ...household, monthlyIncome: -1 } }), /monthlyIncome/);
   assert.throws(() => calculate({ household: { ...household, availableCash: Infinity } }), /availableCash/);

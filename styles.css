@@ -162,8 +162,7 @@ fieldset {
   border: 0;
 }
 
-fieldset + details,
-.assumptions > details + details {
+fieldset + details {
   padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
@@ -251,6 +250,37 @@ summary {
 
 .number input:disabled {
   color: var(--muted);
+}
+
+.select-control {
+  position: relative;
+  padding: 0;
+}
+
+.select-control select {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.35rem 1.7rem 0.35rem 0.6rem;
+  appearance: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.select-control::after {
+  position: absolute;
+  inset-block-start: calc(50% - 0.22rem);
+  inset-inline-end: 0.7rem;
+  width: 0.38rem;
+  height: 0.38rem;
+  transform: rotate(45deg);
+  border: solid var(--muted);
+  border-width: 0 1px 1px 0;
+  pointer-events: none;
+  content: "";
 }
 
 .slider {
@@ -402,7 +432,7 @@ summary {
   color: var(--muted);
 }
 
-.projection-settings, .tax-settings {
+.projection-settings {
   margin-top: 1.25rem;
   scroll-margin-top: 1rem;
 }
@@ -633,18 +663,32 @@ summary {
   margin-block-start: 0.65rem;
 }
 
+.tax-method, .household-settings {
+  margin-block-start: 0.8rem;
+}
+
+.tax-method summary,
 .household-settings summary {
   color: var(--accent);
   font-size: 0.875rem;
 }
 
+.field.household-filing-field {
+  grid-template-columns: minmax(0, 1fr) minmax(9.25rem, 11rem);
+}
+
+.household-privacy {
+  margin-block-start: 0.65rem;
+}
+
 .household-available {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.45rem 0.85rem;
+  display: grid;
+  gap: 0.65rem;
   margin-block-end: 0.9rem;
+}
+
+.household-available button {
+  justify-self: start;
 }
 
 .household-comparison {
@@ -967,7 +1011,8 @@ summary {
 }
 
 @media (max-width: 22.5rem) {
-  .field {
+  .field,
+  .field.household-filing-field {
     grid-template-columns: minmax(0, 1fr);
   }
 

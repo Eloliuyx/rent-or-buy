@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="Compare monthly rent and ownership costs, estimate a down payment, and project rent versus buy outcomes over 5 to 30 years.">
   <title>Rent vs. Buy Calculator</title>
-  <link rel="stylesheet" href="./styles.css?v=9">
+  <link rel="stylesheet" href="./styles.css?v=10">
   <!-- Keep the app version in sync with version.json for update checking. -->
-  <script type="module" src="./app.mjs?v=9"></script>
+  <script type="module" src="./app.mjs?v=10"></script>
 </head>
 <body>
   <main>
@@ -119,7 +119,7 @@
           <div class="field">
             <label for="annualTaxOverride">Annual property tax override <span class="optional">(optional)</span></label>
             <div class="number"><span aria-hidden="true">$</span><input id="annualTaxOverride" name="annualTaxOverride" type="text" inputmode="decimal" aria-describedby="tax-hint" data-currency data-min="0"></div>
-            <p id="tax-hint" class="hint">Use the parcel's estimated taxes after purchase. An annual override replaces both the rate calculation and fixed assessments.</p>
+            <p id="tax-hint" class="hint">Use the parcel's estimated taxes after purchase. Enter the assessed tax rate and fixed charges separately so the income tax estimate can exclude fixed charges. An annual override replaces both amounts and is treated as eligible property tax in the estimate.</p>
           </div>
           <div class="field">
             <label for="hoa">Monthly HOA dues</label>
@@ -147,22 +147,6 @@
             <p id="closing-hint" class="hint">Enter transaction fees paid in cash, after credits. Add prepaids and escrow deposits to the cash due adjustment, and subtract amounts already paid. This adjustment affects the cash due estimate only.</p>
           </div>
         </fieldset>
-
-        <details id="tax-settings" class="tax-settings">
-          <summary>Estimated income tax savings</summary>
-          <p class="hint" id="tax-savings-hint">Compare your total federal and state income tax under each option. Enter renting minus buying, using a negative amount if buying raises your taxes. Blank fields use $0.</p>
-          <div class="field">
-            <label for="first-year-tax-savings">First-year income tax savings</label>
-            <div class="number"><span aria-hidden="true">$</span><input id="first-year-tax-savings" type="text" autocomplete="off" data-currency aria-describedby="tax-savings-hint"></div>
-          </div>
-          <div class="field">
-            <label for="later-year-tax-savings">Later-year income tax savings</label>
-            <div class="number"><span aria-hidden="true">$</span><input id="later-year-tax-savings" type="text" autocomplete="off" data-currency aria-describedby="tax-savings-hint later-year-tax-hint"></div>
-            <p class="hint" id="later-year-tax-hint">Applies annually starting in year 2.</p>
-          </div>
-          <p id="tax-error" class="form-error" role="status" hidden></p>
-          <p class="hint tax-sources"><a href="https://www.irs.gov/publications/p936">IRS mortgage interest guide</a> · <a href="https://www.ftb.ca.gov/file/personal/deductions/">California deductions</a></p>
-        </details>
 
         <details id="projection-settings" class="projection-settings">
           <summary>5- to 30-year assumptions</summary>
@@ -220,33 +204,65 @@
           <div id="tax-summary" class="tax-summary section-divider" hidden>
             <h3>Estimated income tax effect</h3>
             <dl class="breakdown">
+              <div><dt>Year 1 federal savings</dt><dd id="tax-federal">—</dd></div>
+              <div><dt>Year 1 California savings</dt><dd id="tax-california">—</dd></div>
               <div><dt>Year 1 income tax savings from buying</dt><dd id="tax-year-one">—</dd></div>
               <div><dt>Monthly equivalent of year 1 tax savings</dt><dd id="tax-monthly-equivalent">—</dd></div>
               <div><dt>Year 1 after-tax difference, buying minus renting</dt><dd id="tax-after-tax-gap">—</dd></div>
             </dl>
             <p class="hint">The monthly equivalent is an average. The cash forecast applies the tax adjustment at year end.</p>
+            <details class="tax-method">
+              <summary>How the tax estimate works</summary>
+              <dl class="breakdown">
+                <div><dt>Year 1 mortgage interest within the federal loan limit</dt><dd id="tax-federal-interest">—</dd></div>
+                <div><dt>Year 1 mortgage interest within the California loan limit</dt><dd id="tax-california-interest">—</dd></div>
+              </dl>
+              <p class="hint">The estimate compares standard and itemized deductions for each option and uses estimated California income tax as a proxy for state income tax paid. Year 1 assumes a full year of owning one home, with eligible mortgage interest and property taxes.</p>
+              <p class="hint">The model covers full-year California residents with W-2 wages. It omits 401(k) contributions, deduction of mortgage insurance and points, and household-specific credits such as the renter's credit. Projections hold 2026 brackets and deductions constant and follow scheduled federal changes to the state and local tax deduction cap.</p>
+              <p class="hint tax-sources"><a href="https://www.irs.gov/irb/2025-45_IRB">IRS 2026 tax brackets</a> · <a href="https://www.irs.gov/publications/p936">IRS mortgage interest guide</a> · <a href="https://www.ftb.ca.gov/about-ftb/newsroom/tax-news/2026/10.html">California 2026 tax figures</a></p>
+            </details>
           </div>
-          <p class="hint"><a id="edit-tax" href="#tax-settings">Add an income tax estimate</a></p>
+          <p id="tax-error" class="form-error" role="status" hidden></p>
+          <p class="hint"><a id="edit-tax" href="#household-results">Edit income and filing status</a></p>
         </section>
 
         <section id="household-results" class="panel" aria-labelledby="household-heading">
           <div class="section-head">
             <h2 id="household-heading">Household budget</h2>
-            <p>See what's left after housing and everyday spending.</p>
+            <p>See what's left after housing and everyday spending. The starting amounts are editable examples.</p>
           </div>
-          <details id="household-settings" class="household-settings">
-            <summary>Enter household amounts</summary>
-            <p class="hint">These optional amounts stay in this tab and clear on refresh.</p>
-            <form id="household-form" autocomplete="off" novalidate>
-              <div class="field">
-                <label for="household-income">Monthly take-home income</label>
-                <div class="number"><span aria-hidden="true">$</span><input id="household-income" type="text" inputmode="decimal" data-currency data-min="0" aria-describedby="household-income-hint"></div>
-                <p class="hint" id="household-income-hint">Use steady take-home income before any tax change from buying.</p>
+          <form id="household-form" autocomplete="off" novalidate>
+            <div class="field">
+              <label for="household-income">Annual household income (before tax)</label>
+              <div class="number"><span aria-hidden="true">$</span><input id="household-income" type="text" inputmode="decimal" value="450,000" data-currency data-min="0" aria-describedby="household-income-hint"></div>
+              <p class="hint" id="household-income-hint">Enter total gross W-2 wages. The calculator estimates take-home pay and the tax effect of buying.</p>
+            </div>
+            <div class="field household-filing-field">
+              <label for="household-filing">Filing status</label>
+              <div class="number select-control">
+                <select id="household-filing" aria-describedby="household-filing-hint">
+                  <option value="joint" selected>Married filing jointly</option>
+                  <option value="single">Single</option>
+                </select>
+              </div>
+              <p class="hint" id="household-filing-hint">The example assumes married filing jointly.</p>
+            </div>
+            <div class="field">
+              <label for="household-expenditure">Monthly expenditure</label>
+              <div class="number"><span aria-hidden="true">$</span><input id="household-expenditure" type="text" inputmode="decimal" value="5,000" data-currency data-min="0" aria-describedby="household-expenditure-hint"></div>
+              <p class="hint" id="household-expenditure-hint">Exclude rent and ownership costs. Blank uses $0.</p>
+            </div>
+            <details id="household-settings" class="household-settings">
+              <summary>Optional income and cash details</summary>
+              <div id="household-second-income-field" class="field">
+                <label for="household-second-income">Second spouse's annual wages</label>
+                <div class="number"><span aria-hidden="true">$</span><input id="household-second-income" type="text" inputmode="decimal" data-currency data-min="0" aria-describedby="household-second-income-hint"></div>
+                <p class="hint" id="household-second-income-hint">Leave blank to split household wages equally for the payroll tax estimate.</p>
               </div>
               <div class="field">
-                <label for="household-expenditure">Monthly expenditure</label>
-                <div class="number"><span aria-hidden="true">$</span><input id="household-expenditure" type="text" inputmode="decimal" data-currency data-min="0" aria-describedby="household-expenditure-hint"></div>
-                <p class="hint" id="household-expenditure-hint">Exclude rent and ownership costs. Blank uses $0.</p>
+                <label for="household-take-home">Monthly take-home override</label>
+                <div class="number"><span aria-hidden="true">$</span><input id="household-take-home" type="text" inputmode="decimal" data-currency data-min="0" aria-describedby="household-take-home-hint"></div>
+                <p class="hint" id="household-take-home-hint">Enter your actual take-home pay before any tax change from buying. Blank uses estimated take-home pay.</p>
               </div>
               <div class="field">
                 <label for="household-cash">Current liquid cash</label>
@@ -258,15 +274,16 @@
                 <div class="number"><span aria-hidden="true">$</span><input id="household-reserve" type="text" inputmode="decimal" data-currency data-min="0" aria-describedby="household-reserve-hint"></div>
                 <p class="hint" id="household-reserve-hint">Set how much cash you want to keep available. Blank uses $0.</p>
               </div>
-              <p id="household-error" class="form-error" role="status" hidden></p>
-            </form>
-          </details>
+            </details>
+            <p class="hint household-privacy">Household edits stay in this tab. Refreshing restores the example amounts.</p>
+            <p id="household-error" class="form-error" role="status" hidden></p>
+          </form>
           <div id="household-output" class="household-output section-divider" hidden>
             <div class="household-available">
-              <div>
-                <p class="metric-label">Available for housing each month</p>
-                <div class="metric" id="household-available">—</div>
-              </div>
+              <dl class="twocol">
+                <div><dt class="metric-label" id="household-take-home-label">Estimated monthly take-home pay</dt><dd class="metric" id="household-take-home-result">—</dd></div>
+                <div><dt class="metric-label">Available for housing each month</dt><dd class="metric" id="household-available">—</dd></div>
+              </dl>
               <button id="use-household-budget" type="button">Use as target monthly budget</button>
             </div>
             <h3>Money left in the first month</h3>
@@ -290,7 +307,7 @@
                   <p class="hint" id="household-buy-runway"></p>
                 </div>
               </div>
-              <p class="hint">The forecast holds income and non-housing spending steady, keeps cash uninvested, and applies any estimated income tax adjustment at year end.</p>
+              <p class="hint">The forecast holds gross income and non-housing spending steady, keeps cash uninvested, and applies estimated income tax changes at year end.</p>
             </div>
           </div>
         </section>
@@ -406,7 +423,7 @@
     <footer class="panel notes">
       <h2>Using these estimates</h2>
       <p>California generally reassesses a home after a sale. Use the assessed tax and regular charges expected for the next full year in the monthly comparison. Estimate any supplemental bill separately to plan for when it will be due. <a href="https://www.sccassessor.org/apps/supplementaltaxestimator.aspx">Santa Clara County supplemental tax estimator</a></p>
-      <p>Use property-specific HOA dues, insurance, and maintenance estimates. Get financing costs and estimated cash at closing from your lender. Projections use any income tax savings you enter. They exclude capital gains tax and supplemental tax bills. <a href="https://www.consumerfinance.gov/owning-a-home/loan-estimate/">CFPB Loan Estimate guide</a></p>
+      <p>Use property-specific HOA dues, insurance, and maintenance estimates. Get financing costs and estimated cash at closing from your lender. Projections include the estimated income tax difference between renting and buying when household income is available. They exclude capital gains tax and supplemental tax bills. <a href="https://www.consumerfinance.gov/owning-a-home/loan-estimate/">CFPB Loan Estimate guide</a></p>
       <p>Amounts are shown in whole dollars. Inputs stay in your browser.</p>
     </footer>
   </main>

@@ -1,4 +1,4 @@
-import { calculate, calculateDownPayment, defaults, projectionYears } from './finance.mjs?v=9';
+import { calculate, calculateDownPayment, defaults, projectionYears } from './finance.mjs?v=10';
 import { currencyOffset, currencyText, groupCurrency } from './currency.mjs';
 import { watchForUpdates } from './updates.mjs';
 
@@ -15,16 +15,21 @@ const errorAnchor = error.previousElementSibling;
 const resultsStatus = document.querySelector('#results-status');
 const householdForm = document.querySelector('#household-form');
 const householdError = document.querySelector('#household-error');
-const householdInputs = [...householdForm.querySelectorAll('input[data-currency]')];
-const taxSettings = document.querySelector('#tax-settings');
+const householdFields = {
+  annualIncome: document.querySelector('#household-income'),
+  secondEarnerIncome: document.querySelector('#household-second-income'),
+  monthlyIncome: document.querySelector('#household-take-home'),
+  monthlyExpenditure: document.querySelector('#household-expenditure'),
+  availableCash: document.querySelector('#household-cash'),
+  reserveTarget: document.querySelector('#household-reserve'),
+};
+const householdFiling = document.querySelector('#household-filing');
+const secondEarnerField = document.querySelector('#household-second-income-field');
 const taxError = document.querySelector('#tax-error');
-const taxInputs = [...taxSettings.querySelectorAll('input[data-currency]')];
-const optionalInputs = [...householdInputs, ...taxInputs];
 const useHouseholdBudget = document.querySelector('#use-household-budget');
 const fundingNote = document.querySelector('#projection-funding-note');
 const inputs = new Map([...form.querySelectorAll('input[name]')].map(input => [input.name, input]));
 let currentHousehold = null;
-let currentTaxEstimate = { firstYearTaxSavings: 0, laterYearTaxSavings: 0 };
 let budgetFromHousehold = false;
 const draftControls = [...inputs.values(), budgetInput, ...supportSliders];
 const refreshDraftKey = 'rent-or-buy-refresh-draft';
@@ -189,39 +194,43 @@ function showOptionalError(error, message = '', input) {
   error.hidden = !message;
 }
 
-function readOptionalAmounts(fields, error) {
-  const amounts = [];
-  for (const input of fields) {
-    const value = input.value.trim() === '' ? null : inputValue(input);
-    if (value !== null && !validValue(input, value)) {
-      showOptionalError(error, inputError(input, value), input);
-      return null;
-    }
-    amounts.push(value);
-  }
-  showOptionalError(error);
-  return amounts;
-}
-
 function readHousehold() {
-  const values = readOptionalAmounts(householdInputs, householdError);
-  if (values === null) return null;
-  const [monthlyIncome, monthlyExpenditure, availableCash, reserveTarget] = values;
-  return monthlyIncome === null ? null : {
+  const filingStatus = householdFiling.value;
+  secondEarnerField.hidden = householdFields.secondEarnerIncome.disabled = filingStatus !== 'joint';
+  const amounts = {};
+  let invalidInput;
+  let message;
+  for (const [key, input] of Object.entries(householdFields)) {
+    const value = input.disabled || input.value.trim() === '' ? null : inputValue(input);
+    if (value === null || validValue(input, value)) {
+      amounts[key] = value;
+    } else if (invalidInput === undefined) {
+      invalidInput = input;
+      message = inputError(input, value);
+    }
+  }
+
+  const { annualIncome, monthlyIncome, monthlyExpenditure, availableCash, reserveTarget } = amounts;
+  let { secondEarnerIncome } = amounts;
+  if (annualIncome != null && secondEarnerIncome != null && secondEarnerIncome > annualIncome) {
+    secondEarnerIncome = undefined;
+    invalidInput = householdFields.secondEarnerIncome;
+    message = "The second earner's wages cannot exceed total household income.";
+  }
+  showOptionalError(householdError, message, invalidInput);
+
+  const taxProfile = annualIncome != null && secondEarnerIncome !== undefined
+    ? { annualIncome, filingStatus, secondEarnerIncome }
+    : null;
+  const validBudget = [monthlyIncome, monthlyExpenditure, availableCash, reserveTarget]
+    .every(amount => amount !== undefined);
+  const household = validBudget && (taxProfile !== null || monthlyIncome !== null) ? {
     monthlyIncome,
     monthlyExpenditure: monthlyExpenditure ?? 0,
     availableCash,
     reserveTarget: reserveTarget ?? 0,
-  };
-}
-
-function readTaxEstimate() {
-  const amounts = readOptionalAmounts(taxInputs, taxError);
-  if (amounts !== null) {
-    const [firstYearTaxSavings, laterYearTaxSavings] = amounts;
-    currentTaxEstimate = { firstYearTaxSavings: firstYearTaxSavings ?? 0, laterYearTaxSavings: laterYearTaxSavings ?? 0 };
-  }
-  return currentTaxEstimate;
+  } : null;
+  return { household, taxProfile };
 }
 
 function readBudgetCosts() {
@@ -434,7 +443,7 @@ function renderFundingNote(years) {
   ].join(' ');
 }
 
-function renderHousehold(household) {
+function renderHousehold(household, monthlyIncome, estimatedTakeHome) {
   currentHousehold = household;
   const selected = horizonButtons.find(button => button.getAttribute('aria-pressed') === 'true');
   renderFundingNote(Number(selected?.dataset.horizon));
@@ -447,6 +456,8 @@ function renderHousehold(household) {
     element.dataset.negative = String(wholeDollars(amount) < 0);
   }
 
+  show('household-take-home-label', monthlyIncome === null ? 'Estimated take-home each month' : 'Take-home used each month');
+  showBudgetAmount('household-take-home-result', monthlyIncome ?? estimatedTakeHome);
   showBudgetAmount('household-available', household.availableForHousing);
   showBudgetAmount('household-rent-remaining', household.rentMonthlyRemaining);
   showBudgetAmount('household-buy-remaining', household.buyMonthlyRemaining);
@@ -471,21 +482,28 @@ function renderHousehold(household) {
   }
 }
 
-function renderTaxEstimate(firstYear, { firstYearTaxSavings, laterYearTaxSavings }) {
-  const active = firstYearTaxSavings !== 0 || laterYearTaxSavings !== 0;
-  document.querySelector('#tax-summary').hidden = !active;
-  show('edit-tax', active ? 'Edit income tax estimate' : 'Add an income tax estimate');
-  if (active) {
-    show('tax-year-one', signedMoney(firstYear.taxSavings));
+function renderTaxEstimate(firstYear) {
+  const estimate = firstYear.taxEstimate;
+  document.querySelector('#tax-summary').hidden = !estimate;
+  taxError.hidden = Boolean(estimate);
+  if (estimate) {
+    const totalSavings = wholeDollars(firstYear.taxSavings);
+    const federalSavings = wholeDollars(estimate.federalRent - estimate.federalBuy);
+    show('tax-federal', signedMoney(federalSavings));
+    show('tax-california', signedMoney(totalSavings - federalSavings));
+    show('tax-year-one', signedMoney(totalSavings));
     show('tax-monthly-equivalent', signedMoney(firstYear.taxSavings / 12));
-    show('tax-after-tax-gap', signedMoney(firstYear.afterTaxDifference));
+    show('tax-after-tax-gap', signedMoney(wholeDollars(firstYear.difference) - totalSavings));
+    show('tax-federal-interest', money(estimate.eligibleFederalInterest));
+    show('tax-california-interest', money(estimate.eligibleCaliforniaInterest));
+  } else {
+    show('tax-error', 'Enter valid annual household income and filing details to see the tax estimate.');
   }
-  const assumption = 'These projections compare housing scenarios. The renter invests the cash that would go toward a down payment and buying costs. Each month, whichever option costs less invests the difference. Net sale proceeds subtract selling costs and the remaining mortgage. Results are in future dollars.';
-  const taxNote = active
-    ? 'The lower-tax option also invests the entered tax difference at year end. Other tax effects are outside the projection.'
-    : 'Results exclude income tax effects.';
-  const taxStatus = taxError.hidden ? '' : ' Showing the last valid tax estimate.';
-  show('projection-note', `${assumption} ${taxNote}${taxStatus}`);
+  const assumption = 'The renter invests the cash that would go toward a down payment and buying costs. Each month, whichever option costs less invests the difference. Net sale proceeds subtract selling costs and the remaining mortgage. Results are in future dollars.';
+  const taxNote = estimate
+    ? 'The lower-tax option invests each year’s estimated income tax advantage at year end. The estimate uses 2026 tax brackets and the scheduled federal SALT limits.'
+    : 'Results exclude income tax effects until you enter household income.';
+  show('projection-note', `${assumption} ${taxNote}`);
 }
 
 function selectHorizon(years) {
@@ -521,11 +539,10 @@ function render() {
   const assumptions = readAssumptions(allCash);
   if (!assumptions) return;
 
-  const household = readHousehold();
-  const taxEstimate = readTaxEstimate();
+  const { household, taxProfile } = readHousehold();
   let result;
   try {
-    result = calculate({ ...assumptions, ...taxEstimate, household });
+    result = calculate({ ...assumptions, taxProfile, household });
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     showError(error.message);
@@ -557,8 +574,8 @@ function render() {
   document.querySelector('#cash-adjustment-row').hidden = assumptions.cashToCloseOffset === 0;
 
   show('assumed-return', `${assumptions.investmentReturn.toLocaleString('en-US', { maximumFractionDigits: 4 })}%`);
-  renderHousehold(result.household);
-  renderTaxEstimate(firstYear, taxEstimate);
+  renderHousehold(result.household, household?.monthlyIncome, firstYear.taxEstimate?.monthlyTakeHome);
+  renderTaxEstimate(firstYear);
   renderProjections(projections);
 }
 
@@ -576,7 +593,7 @@ function setInputValue(input, value) {
 
 function reset(draft) {
   for (const [name, input] of inputs) setInputValue(input, defaults[name] ?? '');
-  for (const input of optionalInputs) input.value = '';
+  householdForm.reset();
   budgetFromHousehold = false;
   setInputValue(budgetInput, defaults.rent);
   for (const slider of supportSliders) slider.value = slider.defaultValue;
@@ -681,8 +698,7 @@ function pasteCurrency(event) {
   if (amount === null) {
     const message = 'Paste a dollar amount such as $1,500.00.';
     if (input === budgetInput) showBudgetError(message, true);
-    else if (householdInputs.includes(input)) showOptionalError(householdError, message, input);
-    else if (taxInputs.includes(input)) showOptionalError(taxError, message, input);
+    else if (householdForm.contains(input)) showOptionalError(householdError, message, input);
     else showError(message, input);
     return;
   }
@@ -720,10 +736,6 @@ useHouseholdBudget.addEventListener('click', () => {
   budgetInput.focus();
 });
 
-document.querySelector('#edit-tax').addEventListener('click', () => {
-  taxSettings.open = true;
-});
-
 document.querySelector('#edit-projections').addEventListener('click', () => {
   projectionSettings.open = true;
 });
@@ -735,7 +747,7 @@ watchForUpdates({
   version: Number(new URL(import.meta.url).searchParams.get('v')),
   onUpdate(version) {
     document.getElementById('version-notice').hidden = false;
-    show('version-message', 'A new version of the calculator is available. Private household and tax entries clear on refresh.');
+    show('version-message', 'A new version of the calculator is available. Private household entries reset to the example on refresh.');
     document.getElementById('refresh-calculator').addEventListener('click', () => refreshCalculator(version));
   },
 });

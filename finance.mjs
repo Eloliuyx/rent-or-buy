@@ -1,3 +1,5 @@
+import { estimateHousingTax } from './tax.mjs?v=10';
+
 const mortgageMonths = 360;
 
 export const projectionYears = Object.freeze([5, 10, 20, 30]);
@@ -25,6 +27,7 @@ export const defaults = Object.freeze({
   saleCostRate: 6,
   firstYearTaxSavings: 0,
   laterYearTaxSavings: 0,
+  taxProfile: null,
   household: null,
 });
 
@@ -79,11 +82,12 @@ function cashForecast(startingCash, reserveTarget) {
   return forecast;
 }
 
-function householdForecast(household, cashToClose) {
+function householdForecast(household, cashToClose, estimatedMonthlyIncome) {
   if (household === null) return null;
   if (typeof household !== 'object') throw new RangeError('Enter a household budget or leave it blank.');
-  validateAmounts(household, ['monthlyIncome', 'monthlyExpenditure', 'reserveTarget']);
-  const { monthlyIncome, monthlyExpenditure, availableCash, reserveTarget } = household;
+  const monthlyIncome = household.monthlyIncome ?? estimatedMonthlyIncome;
+  validateAmounts({ ...household, monthlyIncome }, ['monthlyIncome', 'monthlyExpenditure', 'reserveTarget']);
+  const { monthlyExpenditure, availableCash, reserveTarget } = household;
   if (availableCash !== null) validateAmounts(household, ['availableCash']);
   return {
     availableForHousing: monthlyIncome - monthlyExpenditure,
@@ -111,7 +115,9 @@ export function calculate(overrides = {}) {
     throw new RangeError('Enter a whole number from 0 to 360 for months of mortgage insurance.');
   }
   if (!Number.isFinite(input.cashToCloseOffset)) throw new RangeError('Enter a number for the cash adjustment.');
-  if (!Number.isFinite(input.firstYearTaxSavings) || !Number.isFinite(input.laterYearTaxSavings)) {
+  const hasTaxProfile = input.taxProfile !== null;
+  if (hasTaxProfile && typeof input.taxProfile !== 'object') throw new RangeError('Enter a tax profile or leave it blank.');
+  if (!hasTaxProfile && (!Number.isFinite(input.firstYearTaxSavings) || !Number.isFinite(input.laterYearTaxSavings))) {
     throw new RangeError('Enter a number for each estimated tax difference.');
   }
 
@@ -122,15 +128,33 @@ export function calculate(overrides = {}) {
   const remainingFraction = remainingMonths => monthlyRate === 0
     ? remainingMonths / mortgageMonths
     : annuityDiscount(monthlyLog, remainingMonths) / termDiscount;
+  const scheduledBalance = elapsedMonths => loan * remainingFraction(mortgageMonths - elapsedMonths);
   const payment = loan * paymentFactor(monthlyRate);
   const purchaseOutlay = input.down + input.closingCosts;
   const cashToClose = purchaseOutlay + input.cashToCloseOffset;
-  const forecast = householdForecast(input.household, cashToClose);
-
   const { assessedTax, assessments } = propertyTaxParts(input);
+  const annualAssessedTax = year => assessedTax * (1 + input.assessedValueGrowth / 100) ** year;
+
+  function estimateYearTax(year, propertyTax) {
+    if (!hasTaxProfile) return null;
+    let annualInterest = 0;
+    let averageMortgageBalance = 0;
+    for (let month = 0; month < 12; month += 1) {
+      const balance = scheduledBalance(year * 12 + month);
+      annualInterest += balance * monthlyRate;
+      averageMortgageBalance += balance / 12;
+    }
+    return estimateHousingTax({
+      ...input.taxProfile, yearOffset: year, mortgageInterest: annualInterest, averageMortgageBalance, propertyTax,
+    });
+  }
+
+  const firstYearTaxEstimate = estimateYearTax(0, annualAssessedTax(0));
+  const firstYearTaxSavings = firstYearTaxEstimate?.taxSavings ?? input.firstYearTaxSavings;
+  const forecast = householdForecast(input.household, cashToClose, firstYearTaxEstimate?.monthlyTakeHome);
   const annualInvestmentFactor = 1 + input.investmentReturn / 100;
   const monthlyInvestmentFactor = Math.exp(Math.log1p(input.investmentReturn / 100) / 12);
-  const hasTaxDifference = input.firstYearTaxSavings !== 0 || input.laterYearTaxSavings !== 0;
+  const hasTaxDifference = hasTaxProfile || input.firstYearTaxSavings !== 0 || input.laterYearTaxSavings !== 0;
   const projections = [];
   let firstMonth;
   let firstYearRent = 0;
@@ -148,14 +172,18 @@ export function calculate(overrides = {}) {
     const insurance = input.insurance * ownerCostFactor;
     const maintenance = input.maintenance * ownerCostFactor;
     const rent = input.rent * (1 + input.rentGrowth / 100) ** year;
-    const tax = (assessedTax * (1 + input.assessedValueGrowth / 100) ** year + assessments) / 12;
-    const taxSavings = year === 0 ? input.firstYearTaxSavings : input.laterYearTaxSavings;
+    const propertyTax = annualAssessedTax(year);
+    const tax = (propertyTax + assessments) / 12;
+    const taxEstimate = year === 0 ? firstYearTaxEstimate : estimateYearTax(year, propertyTax);
+    const taxSavings = year === 0 ? firstYearTaxSavings : taxEstimate?.taxSavings ?? input.laterYearTaxSavings;
+    // Estimated baseline income changes affect both cash paths but cancel in the wealth comparison.
+    const baselineTaxAdjustment = taxEstimate ? 12 * (taxEstimate.monthlyTakeHome - firstYearTaxEstimate.monthlyTakeHome) : 0;
 
     for (let month = 0; month < 12; month += 1) {
       const elapsedMonths = year * 12 + month;
       const pmi = hasMortgageInsurance && elapsedMonths < input.pmiMonths ? input.pmi : 0;
       const interest = mortgageBalance * monthlyRate;
-      const nextBalance = loan * remainingFraction(mortgageMonths - elapsedMonths - 1);
+      const nextBalance = scheduledBalance(elapsedMonths + 1);
       const principal = mortgageBalance - nextBalance;
       mortgageBalance = nextBalance;
 
@@ -175,9 +203,10 @@ export function calculate(overrides = {}) {
 
       if (forecast) {
         const monthNumber = elapsedMonths + 1;
-        const yearEndTaxAdjustment = month === 11 ? taxSavings : 0;
-        updateCashForecast(forecast.rent, forecast.availableForHousing - rent, forecast.reserveTarget, monthNumber);
-        updateCashForecast(forecast.buy, forecast.availableForHousing - own + yearEndTaxAdjustment, forecast.reserveTarget, monthNumber);
+        const renterTaxAdjustment = month === 11 ? baselineTaxAdjustment : 0;
+        const buyerTaxAdjustment = month === 11 ? baselineTaxAdjustment + taxSavings : 0;
+        updateCashForecast(forecast.rent, forecast.availableForHousing - rent + renterTaxAdjustment, forecast.reserveTarget, monthNumber);
+        updateCashForecast(forecast.buy, forecast.availableForHousing - own + buyerTaxAdjustment, forecast.reserveTarget, monthNumber);
       }
     }
 
@@ -214,7 +243,7 @@ export function calculate(overrides = {}) {
   const firstYearDifference = firstYearOwn - firstYearRent;
   const firstYear = {
     rent: firstYearRent, own: firstYearOwn, difference: firstYearDifference,
-    taxSavings: input.firstYearTaxSavings, afterTaxDifference: firstYearDifference - input.firstYearTaxSavings,
+    taxSavings: firstYearTaxSavings, afterTaxDifference: firstYearDifference - firstYearTaxSavings,
   };
   const household = forecast ? {
     availableForHousing: forecast.availableForHousing,
@@ -227,12 +256,15 @@ export function calculate(overrides = {}) {
     rentShortfallMonth: forecast.rent.shortfallMonth,
     buyShortfallMonth: forecast.buy.shortfallMonth,
   } : null;
-  const result = { loan, loanToValue, payment, purchaseOutlay, cashToClose, month: firstMonth, firstYear, household, projections };
   const numbers = [loan, loanToValue, payment, purchaseOutlay, cashToClose, ...Object.values(firstMonth), ...Object.values(firstYear)];
+  if (firstYearTaxEstimate) {
+    numbers.push(...Object.values(firstYearTaxEstimate));
+    firstYear.taxEstimate = firstYearTaxEstimate;
+  }
   if (household) numbers.push(...Object.values(household).filter(value => value !== null));
   for (const { drivers, ...projection } of projections) numbers.push(...Object.values(projection), ...Object.values(drivers));
   if (!numbers.every(Number.isFinite)) throw new RangeError('Enter amounts within the calculator’s numerical range.');
-  return result;
+  return { loan, loanToValue, payment, purchaseOutlay, cashToClose, month: firstMonth, firstYear, household, projections };
 }
 
 function downPaymentForBudget(price, factor, budget, fixedCosts, mortgageInsurance) {
